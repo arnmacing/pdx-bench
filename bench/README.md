@@ -35,8 +35,32 @@ python -m vbench prepare-data sift1m --profile s2 [--rows 200000] [--no-load] [-
 python -m vbench index add sift1m --profile s2 --method hnsw --granularity 64 --params '{"m":32,"ef_construction":128}'
 python -m vbench index drop sift1m --profile s2
 python -m vbench gt sift1m --profile s2 --filters none sel10 --v1 10
-python -m vbench run <config>                           # позже (B5)
+python -m vbench run stage3_pilot [--queries Q] [--repeats R] [--limit N] [--dry-run] [--keep-server]
+python -m vbench aggregate stage3_pilot                  # runs.jsonl -> scenarios.csv, recall.csv
+python -m vbench plot stage3_pilot [--out DIR]           # report/figures/*.pdf,png
+python -m vbench tables stage3_pilot [--check]           # report/tables/*.tex (--check: компиляция xelatex)
+python -m vbench validate --profile s2 --dataset sift1m  # V1-V10, код выхода 1 при FAIL
 ```
+
+### Протокол `run`
+
+`run` читает экспериментальный YAML (`run_id`, `profile`, `datasets`, `k`, `methods`, `filters`,
+`settings`, Q/R/warmup и т.д.), раскрывает матрицу в `scenarios.tsv` (детерминированные id,
+свипы внутри блока индекса перемешаны seed-ом) и для каждого блока индекса: строит индекс
+(время, `part_log`) -> холодный проход (рестарт сервера + `SYSTEM DROP VECTOR SIMILARITY INDEX /
+MARK / UNCOMPRESSED CACHE`, первые 20 запросов) -> по сценариям: warmup (100 запросов,
+`log_queries = 0`) -> recall-проход (clickhouse-connect, recall@k и ε-recall против GT) ->
+`EXPLAIN indexes = 1` -> измерение ×R через `clickhouse-benchmark --precise --query_id_prefix`
+(квантили в мкс из `system.query_log`, память, `sumMap(ProfileEvents)`) -> cooldown; канарейка
+(фиксированный exact-запрос) каждые 10 сценариев -> `canary.csv`, дрейф > 15 % помечает строки
+`thermal_suspect`. `required_settings` профиля применяются к каждому запросу; все имена настроек
+проверяются по `system.settings` до старта (fail-close). Повторный запуск пропускает сценарии,
+уже присутствующие в `runs.jsonl`. Режим пропускной способности: ключ `throughput:
+{concurrency: [1, 4, 8], timelimit_s: 30}` (`--randomize`, QPS из `query_log`).
+
+Результаты: `<runs>/results/<run_id>/{runs.jsonl, scenarios.tsv, run_meta.json (включая вывод
+env_snapshot.sh), canary.csv, sql/, query_log/, explain/, index/, dumps/}`. Строка `runs.jsonl`
+проверяется схемой `vbench/schema_runs.json`.
 
 ### Что делает `prepare-data`
 
@@ -76,5 +100,12 @@ vbench/client.py      clickhouse-connect (HTTP) + clickhouse client (subprocess)
 vbench/datasets.py    скачивание, hdf5/parquet -> npy, meta.json
 vbench/schema.py      таблицы, загрузка, проверка, ADD/MATERIALIZE/DROP INDEX с замером
 vbench/groundtruth.py GT-кэш, recall_at_k, recall_eps
-(B5+) scenarios, runner, metrics, aggregate, plots, validate
+vbench/scenarios.py   матрица YAML -> сценарии (scenarios.tsv)
+vbench/runner.py      протокол измерений, runs.jsonl, канарейка, возобновляемость
+vbench/metrics.py     квантили из query_log, парсер clickhouse-benchmark, строка результата, JSON-схема
+vbench/aggregate.py   runs.jsonl -> scenarios.csv (медиана по повторам), recall.csv
+vbench/plots.py       фигуры (matplotlib, PDF+PNG, фиксированные цвета методов)
+vbench/tables.py      LaTeX-таблицы (booktabs)
+vbench/validate.py    проверки V1-V10
+env_snapshot.sh       снимок окружения (машина, компилятор, git, бинарь) -> run_meta.json
 ```

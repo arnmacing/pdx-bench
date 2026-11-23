@@ -29,10 +29,17 @@ profiles:
     description: "S2 prototype: build_full_report, RelWithDebInfo, 2026-06-08; methods exact, hnsw, pdx (brute-force, 3-arg DDL)"
     binary: /Volumes/ClickHouseDev/src/ClickHouse/build_full_report/programs/clickhouse
     sha256: 3da81503a9a1ae0bfdc9b33a02beb03bbc611266a48168022a000577ab7dd813
+    repo: /Volumes/ClickHouseDev/src/ClickHouse                          # for env_snapshot.sh (git facts, read-only)
+    build_dir: /Volumes/ClickHouseDev/src/ClickHouse/build_full_report   # CMakeCache flags for env_snapshot.sh
     methods: [exact, hnsw, pdx_s2]
     build_via_insert: false
     # Checked 2026-11-23 on SIFT-1M: with the default vector_search_with_rescoring = 0 both
     # hnsw and pdx return wrong rows through the index (recall@10 = 0); with 1 hnsw gives
     # 0.994 at ef=64 and pdx 1.000. The runner must apply these for every ANN query.
+    # Checked 2026-11-23 (B5 smoke): with the default use_query_condition_cache = 1 a filtered ANN
+    # query repeated after itself hits the condition cache and returns 0 rows or a wrong granule
+    # set (prefilter recall 0.15 instead of 1.0). The stand repeats identical queries by design,
+    # so the condition cache is off for every query.
     required_settings:
       vector_search_with_rescoring: 1
+      use_query_condition_cache: 0

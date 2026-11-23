@@ -113,8 +113,59 @@ def cmd_gt(args):
             print(f"[gt] V1: exact search vs GT at k={k}: recall = {r:.4f} (min per query {per.min():.3f})")
 
 
-def _not_implemented(args):
-    sys.exit(f"'{args.command}' is a later task (B5+), not implemented yet")
+# --- runs ------------------------------------------------------------------
+
+def cmd_run(args):
+    from .runner import Runner
+
+    m = _machine(args)
+    exp = cfg.load_yaml(args.config)
+    if args.run_id:
+        exp["run_id"] = args.run_id
+    for key in ("queries", "repeats", "warmup"):
+        if getattr(args, key) is not None:
+            exp[key] = getattr(args, key)
+    if args.dry_run:
+        from . import scenarios
+        scs = scenarios.expand(exp, m.profile(exp["profile"]).get("required_settings"))
+        print(f"{len(scs)} scenarios:")
+        for sc in scs:
+            print(f"  {sc['order']:3d} {sc['scenario_id']}")
+        return
+    Runner(m, exp, cfg.config_path(args.config), resume=not args.no_resume, keep_server=args.keep_server,
+           limit=args.limit, machine_busy=args.machine_busy).run()
+
+
+def cmd_aggregate(args):
+    from . import aggregate
+
+    m = _machine(args)
+    aggregate.aggregate(m.runs_dir / "results" / args.run_id)
+
+
+def cmd_plot(args):
+    from . import plots
+
+    m = _machine(args)
+    plots.plot_all(m.runs_dir / "results" / args.run_id, out_dir=args.out)
+
+
+def cmd_tables(args):
+    from . import tables
+
+    m = _machine(args)
+    paths = tables.tables_all(m.runs_dir / "results" / args.run_id, out_dir=args.out)
+    if args.check:
+        tables.check_latex(paths, m.runs_dir / "results" / args.run_id / "latex_check")
+
+
+def cmd_validate(args):
+    from . import validate
+
+    m = _machine(args)
+    ok = validate.run_all(m, args.profile, args.dataset, queries=args.queries, keep_server=args.keep_server,
+                          only=args.only, machine_busy=args.machine_busy)
+    sys.exit(0 if ok else 1)
 
 
 def build_parser():
@@ -160,10 +211,43 @@ def build_parser():
     s.add_argument("--v1", type=int, default=None, metavar="K", help="also run exact search at k and compare with GT")
     s.set_defaults(func=cmd_gt)
 
-    for name in ("run", "aggregate", "plot", "tables", "validate"):
-        s = sub.add_parser(name, help="(later task)")
-        s.add_argument("args", nargs="*")
-        s.set_defaults(func=_not_implemented)
+    s = sub.add_parser("run", help="run an experiment YAML (resumable), results in <runs>/results/<run_id>/")
+    s.add_argument("config")
+    s.add_argument("--run-id", default=None, help="override run_id of the YAML")
+    s.add_argument("--queries", type=int, default=None, help="override Q")
+    s.add_argument("--repeats", type=int, default=None, help="override R")
+    s.add_argument("--warmup", type=int, default=None)
+    s.add_argument("--limit", type=int, default=None, help="only the first N scenarios (smoke test)")
+    s.add_argument("--no-resume", action="store_true", help="ignore rows already in runs.jsonl")
+    s.add_argument("--keep-server", action="store_true", help="do not stop the server at the end")
+    s.add_argument("--dry-run", action="store_true", help="only print the expanded scenario list")
+    s.add_argument("--machine-busy", action="store_true",
+                   help="mark the run: other heavy load on the machine, timings not representative")
+    s.set_defaults(func=cmd_run)
+
+    s = sub.add_parser("aggregate", help="runs.jsonl -> scenarios.csv (median over reps), recall.csv")
+    s.add_argument("run_id")
+    s.set_defaults(func=cmd_aggregate)
+
+    s = sub.add_parser("plot", help="figures (PDF + PNG) from an aggregated run")
+    s.add_argument("run_id")
+    s.add_argument("--out", default=None, help="output dir (default: bench/report/figures)")
+    s.set_defaults(func=cmd_plot)
+
+    s = sub.add_parser("tables", help="LaTeX tables from an aggregated run")
+    s.add_argument("run_id")
+    s.add_argument("--out", default=None, help="output dir (default: bench/report/tables)")
+    s.add_argument("--check", action="store_true", help="compile the tables with xelatex (if available)")
+    s.set_defaults(func=cmd_tables)
+
+    s = sub.add_parser("validate", help="stand validation V1-V10 (PASS/FAIL/SKIPPED, exit 1 on FAIL)")
+    s.add_argument("--profile", required=True)
+    s.add_argument("--dataset", default="sift1m")
+    s.add_argument("--queries", type=int, default=100, help="queries per check")
+    s.add_argument("--only", nargs="*", default=None, help="subset of checks, e.g. V1 V7")
+    s.add_argument("--keep-server", action="store_true")
+    s.add_argument("--machine-busy", action="store_true", help="mark the report: timing checks run under load")
+    s.set_defaults(func=cmd_validate)
     return p
 
 

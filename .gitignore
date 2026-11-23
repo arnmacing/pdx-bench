@@ -5,3 +5,4 @@ results/
 datasets/
 vbench_runs/
 *.egg-info/
+bench/report/

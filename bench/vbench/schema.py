@@ -89,7 +89,7 @@ def verify_table(client, ds, sample=20, seed=0):
 
 def selectivity(client, ds, filter_name):
     """Measured fraction of rows passing the filter (V10 compares it with the nominal value)."""
-    return client.scalar(f"SELECT count(){where_clause(filter_name)} FROM {ds.table}") / ds.rows
+    return client.scalar(f"SELECT count() FROM {ds.table}{where_clause(filter_name)}") / ds.rows
 
 
 # --- indexes -----------------------------------------------------------------

@@ -1,18 +1,23 @@
-# Pilot run of stage 3 (task B5): SIFT subset, exact + hnsw with 3 ef values.
-# Used today only by `vbench check-settings` (fail-close check of setting names).
+# Pilot run of stage 3 (task B5) on the S2 binary: SIFT-1M, exact + hnsw (3 ef) + pdx (brute-force).
+# Q = 200 queries, R = 2 repetitions, no filters. The report run (B9) uses Q = 1000, R = 3.
 run_id: stage3_pilot
 profile: s2
 datasets: [sift1m]
 k: [10]
-repeats: 3
-queries: 1000
+repeats: 2
+queries: 200
 warmup: 100
-settings:                      # every key must exist in system.settings of the binary
+cold_queries: 20
+cooldown_s: 15
+cooldown_after_build_s: 60
+canary_every: 10
+seed: 42
+settings:                      # every key must exist in system.settings of the binary (fail-close)
   max_threads: 8
   use_skip_indexes_for_top_k: 1
   use_top_k_dynamic_filtering: 1
-  vector_search_with_rescoring: 1
   vector_search_index_fetch_multiplier: 1
+  use_query_condition_cache: 0  # identical queries are repeated on purpose; see machine_m4.yaml
 methods:
   exact: {}
   hnsw:
@@ -20,7 +25,8 @@ methods:
     quantization: f32
     m: 32
     ef_construction: 128
-    ef_search: [32, 128, 512]      # hnsw_candidate_list_size_for_search
+    sweep:
+      hnsw_candidate_list_size_for_search: [16, 64, 256]
   pdx_s2:
     granularity: 64
-filters: [none, sel10]
+filters: [none]
