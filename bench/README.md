@@ -39,7 +39,8 @@ python -m vbench run stage3_pilot [--queries Q] [--repeats R] [--limit N] [--dry
 python -m vbench aggregate stage3_pilot                  # runs.jsonl -> scenarios.csv, recall.csv
 python -m vbench plot stage3_pilot [--out DIR]           # report/figures/*.pdf,png
 python -m vbench tables stage3_pilot [--check]           # report/tables/*.tex (--check: компиляция xelatex)
-python -m vbench validate --profile s2 --dataset sift1m  # V1-V10, код выхода 1 при FAIL
+python -m vbench validate --profile s3 --dataset sift1m  # V1-V10, код выхода 1 при FAIL (V3/V4/V5 по pdx и pdx_bond на s3)
+python -m vbench diag-b8 --profile s3 --dataset sift1m --queries 200   # диагностика B8: rescoring 0/1, условный кэш, hnsw bf16 vs f32
 ```
 
 ### Протокол `run`
