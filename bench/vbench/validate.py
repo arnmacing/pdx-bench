@@ -23,6 +23,10 @@ BASE_SETTINGS = {"max_threads": 8, "use_skip_indexes_for_top_k": 1, "use_top_k_d
                  "use_query_condition_cache": 0}
 HNSW_PARAMS = {"quantization": "f32", "m": 32, "ef_construction": 128}
 EF_SETTING = "hnsw_candidate_list_size_for_search"
+NP_SETTING = "vector_search_pdx_n_probe"
+N_PROBE_ALL = 1_000_000   # >= clusters of any granule -> every cluster is probed (C6: clamp(1, clusters_total))
+PDX_EVENTS = ("PDXSearchCount", "PDXSearchClustersTotal", "PDXSearchClustersProbed", "PDXSearchVectorsInProbedClusters",
+              "PDXSearchFlatGranules")
 V6_THRESHOLD = {"sift1m": 0.98, "glove100": 0.90}
 RSS_LIMIT = 10 * 2**30
 
@@ -106,26 +110,71 @@ class Validator:
                     f"recall@100 = {r:.4f}, eps-recall = {e:.4f}")
 
     def v3(self):
+        """V3: `pdx` (cwida IVF) with n_probe = all clusters is exact up to ADSampling: eps-recall 1.0,
+        id-recall >= 0.999, and the events prove that every cluster was probed. On the same index
+        V5 (pdx part): recall monotonic in n_probe (1, 4, 16, all), latency reported."""
         if "pdx" not in self.methods:
             self.record("V3 PDX n_probe=all", "SKIPPED", f"profile {self.profile['name']} has no IVF method `pdx` (S2 is brute-force)")
             return
-        # TODO(s3): build `pdx`, set n_probe = all, eps-recall must be 1.0 and
-        # PDXSearchScannedValues <= rows * dims. Setting names come with the s3 binary.
-        self.record("V3 PDX n_probe=all", "SKIPPED", "not implemented until the s3 binary and its setting names exist")
+        info = add_index(self.client, self.ds, "pdx", {}, 64)
+        try:
+            sc = self.sc(**{NP_SETTING: N_PROBE_ALL})
+            prefix = f"{self.tag}_v3_all"
+            ids = self.ann_ids(sc, prefix)
+            r, e = self.recall(ids, 10)
+            stats = metrics.query_log_stats(self.client, prefix)
+            pe = stats["profile_events"]
+            ev = {k: pe.get(k, 0) for k in PDX_EVENTS}
+            all_probed = ev["PDXSearchClustersTotal"] > 0 and ev["PDXSearchClustersProbed"] == ev["PDXSearchClustersTotal"]
+            all_vectors = ev["PDXSearchVectorsInProbedClusters"] == self.ds.rows * self.n
+            ok = e >= 1.0 and r >= 0.999 and all_probed and all_vectors
+            self.record("V3 PDX n_probe=all", "PASS" if ok else "FAIL",
+                        f"recall@10 = {r:.4f} (>= 0.999), eps-recall = {e:.4f} (= 1.0); clusters probed {ev['PDXSearchClustersProbed']} "
+                        f"of {ev['PDXSearchClustersTotal']} ({ev['PDXSearchCount'] // max(self.n, 1)} granules/query, "
+                        f"{ev['PDXSearchFlatGranules']} flat), vectors in probed clusters = rows x queries: {all_vectors}; "
+                        f"p50 {stats['lat_p50_us'] / 1000:.1f} ms; index built in {info['build_wall_s']} s")
+            if self.wanted("V5"):
+                res = {}
+                for n_probe in (1, 4, 16, N_PROBE_ALL):
+                    pfx = f"{self.tag}_v5_np{n_probe}"
+                    ids = self.ann_ids(self.sc(**{NP_SETTING: n_probe}), pfx)
+                    st = metrics.query_log_stats(self.client, pfx)
+                    res[n_probe] = (self.recall(ids, 10)[0], st["lat_p50_us"] / 1000, st["profile_events"].get("PDXSearchClustersProbed", 0) / self.n)
+                keys = list(res)
+                mono_r = all(res[b][0] >= res[a][0] - 0.005 for a, b in zip(keys, keys[1:]))
+                mono_t = all(res[b][1] >= res[a][1] * 0.9 for a, b in zip(keys, keys[1:]))
+                label = lambda n: "all" if n == N_PROBE_ALL else str(n)
+                detail = ", ".join(f"n_probe={label(n)}: recall {v[0]:.4f}, p50 {v[1]:.1f} ms, probed/q {v[2]:.0f}" for n, v in res.items())
+                status = "PASS" if mono_r else "FAIL"
+                if mono_r and not mono_t:
+                    status = "WARN"
+                    detail += ("; latency not monotonic (background load?)" if self.machine_busy else "; latency not monotonic")
+                self.record("V5 monotonic recall(n_probe)", status, detail + " (tolerance 0.005)")
+        finally:
+            drop_index(self.client, self.ds, quiet=True)
 
     def v4(self):
-        if "pdx_s2" not in self.methods:
-            self.record("V4 pdx_s2 recall", "SKIPPED", "profile has no pdx_s2 method")
+        """V4: the brute-force PDX method of the profile (pdx_s2 on S2; pdx_bond — own kernel with exact
+        pruning — on S3) returns the exact top-k: recall@10 = 1.0."""
+        method = "pdx_s2" if "pdx_s2" in self.methods else ("pdx_bond" if "pdx_bond" in self.methods else None)
+        if method is None:
+            self.record("V4 brute-force PDX recall", "SKIPPED", "profile has neither pdx_s2 nor pdx_bond")
             return
-        add_index(self.client, self.ds, "pdx_s2", {}, 64)
+        info = add_index(self.client, self.ds, method, {}, 64)
         try:
             sc = self.sc()
             ids = self.ann_ids(sc, f"{self.tag}_v4")
             r, e = self.recall(ids, 10)
             stats = metrics.query_log_stats(self.client, f"{self.tag}_v4")
-            self.record("V4 pdx_s2 recall 1.0", "PASS" if r == 1.0 else "FAIL",
+            pe = stats["profile_events"]
+            extra = ""
+            if method == "pdx_bond" and pe.get("PDXSearchScannedValues"):
+                extra = (f", coords scanned {pe['PDXSearchScannedValues'] / (self.ds.rows * self.ds.dims * self.n):.3f} of all, "
+                         f"pruned {pe.get('PDXSearchPrunedVectors', 0) / (self.ds.rows * self.n):.3f} of vectors, "
+                         f"flat granules/q {pe.get('PDXSearchFlatGranules', 0) / self.n:.0f}")
+            self.record(f"V4 {method} recall 1.0", "PASS" if r == 1.0 else "FAIL",
                         f"recall@10 = {r:.4f}, eps-recall = {e:.4f}, p50 {stats['lat_p50_us'] / 1000:.1f} ms, "
-                        f"rescoring = {sc['settings'].get('vector_search_with_rescoring')}")
+                        f"rescoring = {sc['settings'].get('vector_search_with_rescoring', 'default')}{extra}; index built in {info['build_wall_s']} s")
         finally:
             drop_index(self.client, self.ds, quiet=True)
 
@@ -148,7 +197,7 @@ class Validator:
             if self.wanted("V5"):
                 mono = all(recalls[b] >= recalls[a] - 0.005 for a, b in ((16, 64), (64, 256)))
                 self.record("V5 monotonic recall(ef)", "PASS" if mono else "FAIL",
-                            ", ".join(f"ef={ef}: {r:.4f}" for ef, r in recalls.items()) + " (tolerance 0.005); latency(n_probe): n/a on hnsw")
+                            ", ".join(f"ef={ef}: {r:.4f}" for ef, r in recalls.items()) + " (tolerance 0.005)")
             if self.wanted("V6"):
                 thr = V6_THRESHOLD.get(self.ds.id, 0.90)
                 self.record("V6 hnsw f32 ef=256", "PASS" if recalls[256] >= thr else "FAIL", f"recall@10 = {recalls[256]:.4f} >= {thr}")
@@ -211,7 +260,8 @@ class Validator:
         self.client._http = None
         t0 = time.time()
         try:
-            self.client.check_settings(list(self.settings) + [EF_SETTING, "vector_search_filter_strategy", "use_skip_indexes"])
+            self.client.check_settings(list(self.settings) + [EF_SETTING, "vector_search_filter_strategy", "use_skip_indexes"]
+                                       + ([NP_SETTING] if "pdx" in self.methods else []))
             self.gt = {"none": compute_gt(self.client, self.ds, "none")[0]}
             drop_index(self.client, self.ds, quiet=True)
             for name, fn in (("V1", self.v1), ("V2", self.v2), ("V3", self.v3), ("V4", self.v4)):
