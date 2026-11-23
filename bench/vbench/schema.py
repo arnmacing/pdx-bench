@@ -103,8 +103,14 @@ def index_expression(method, metric, dims, params):
     if method == "pdx_s2":
         # S2 prototype: brute-force PDX, exactly 3 arguments, no n_probe
         return f"vector_similarity('pdx', '{metric}', {dims})"
-    if method in ("pdx", "pdx_bond"):
-        return f"vector_similarity('{method}', '{metric}', {dims})"
+    if method == "pdx":
+        # cwida IVF: 3 arguments, or 4 with the default number of probed clusters
+        # (query setting vector_search_pdx_n_probe overrides it; 0 = DDL/auto)
+        if params.get("n_probe") is not None:
+            return f"vector_similarity('pdx', '{metric}', {dims}, {int(params['n_probe'])})"
+        return f"vector_similarity('pdx', '{metric}', {dims})"
+    if method == "pdx_bond":
+        return f"vector_similarity('pdx_bond', '{metric}', {dims})"
     raise ConfigError(f"no index DDL for method '{method}'")
 
 

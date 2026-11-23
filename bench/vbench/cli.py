@@ -159,6 +159,14 @@ def cmd_tables(args):
         tables.check_latex(paths, m.runs_dir / "results" / args.run_id / "latex_check")
 
 
+def cmd_diag_b8(args):
+    from . import diag
+
+    m = _machine(args)
+    diag.run_all(m, args.profile, args.dataset, queries=args.queries, granularity=args.granularity,
+                 skip=args.skip or (), keep_server=args.keep_server)
+
+
 def cmd_validate(args):
     from . import validate
 
@@ -239,6 +247,15 @@ def build_parser():
     s.add_argument("--out", default=None, help="output dir (default: bench/report/tables)")
     s.add_argument("--check", action="store_true", help="compile the tables with xelatex (if available)")
     s.set_defaults(func=cmd_tables)
+
+    s = sub.add_parser("diag-b8", help="B8 diagnostics: rescoring 0/1, condition cache, hnsw bf16 vs f32 on one binary")
+    s.add_argument("--profile", required=True)
+    s.add_argument("--dataset", default="sift1m")
+    s.add_argument("--queries", type=int, default=200)
+    s.add_argument("--granularity", type=int, default=64)
+    s.add_argument("--skip", nargs="*", default=None, help="subset to skip: hnsw_f32 hnsw_bf16 pdx")
+    s.add_argument("--keep-server", action="store_true")
+    s.set_defaults(func=cmd_diag_b8)
 
     s = sub.add_parser("validate", help="stand validation V1-V10 (PASS/FAIL/SKIPPED, exit 1 on FAIL)")
     s.add_argument("--profile", required=True)
