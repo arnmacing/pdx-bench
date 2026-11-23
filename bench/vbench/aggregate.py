@@ -18,8 +18,9 @@ ID_COLS = ["run_id", "scenario_id", "block", "profile", "binary_version", "datas
 MEDIAN_COLS = ["lat_p50_us", "lat_p90_us", "lat_p95_us", "lat_p99_us", "lat_mean_us", "lat_min_us", "lat_max_us",
                "client_p50_us", "client_p95_us", "client_p99_us", "client_qps", "qps", "mem_p50_bytes", "mem_max_bytes",
                "rss_after_bytes", "vsi_cache_bytes", "read_rows", "read_bytes", "errors",
-               "coords_fraction", "pruned_fraction", "clusters_probed_per_query", "selected_marks_per_query",
-               "read_rows_per_query"]
+               "coords_fraction", "pruned_fraction", "clusters_probed_per_query", "probed_fraction",
+               "vectors_in_probed_fraction", "candidates_per_query", "bound_tightenings_per_query",
+               "bound_seeded_per_query", "selected_marks_per_query", "read_rows_per_query", "load_avg_1m"]
 MINMAX_COLS = ["lat_p50_us", "lat_p95_us", "lat_p99_us", "qps"]
 
 

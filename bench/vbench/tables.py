@@ -92,7 +92,11 @@ def tab_latency(scen, ds, out_dir):
     thr = scen[(scen["dataset"] == ds) & (scen["mode"] == "throughput")]
     rows = []
     for _, r in df.iterrows():
-        point = f"{SWEEP_LABEL.get(r['sweep_name'], r['sweep_name'])} = {int(r['sweep_value'])}" if pd.notna(r["sweep_name"]) else "--"
+        if pd.notna(r["sweep_name"]):
+            val = "all" if (r.get("probed_fraction") is not None and pd.notna(r.get("probed_fraction")) and r["probed_fraction"] >= 0.999) else str(int(r["sweep_value"]))
+            point = f"{SWEEP_LABEL.get(r['sweep_name'], r['sweep_name'])} = {val}"
+        else:
+            point = "--"
         same = thr[(thr["method"] == r["method"]) & (thr["k"] == r["k"]) & (thr["sweep_value"].fillna(-1) == (r["sweep_value"] if pd.notna(r["sweep_value"]) else -1))]
         qps1 = same[same["concurrency"] == 1]["qps"]
         qps8 = same[same["concurrency"] == 8]["qps"]

@@ -7,15 +7,20 @@ from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema_runs.json"
 
-# ProfileEvents copied into the row as pe_<name> when present. PDX names follow the plan
-# (WS-C); adjust when the s3 binary exists.
+# ProfileEvents copied into the row as pe_<name> when present. The PDX / shared-bound names are
+# those of the s3 binary (26.11, branch pdx-s3, journals WS-C C6/C7): PDXSearchScannedValues and
+# PDXSearchPrunedVectors are filled by pdx_bond only; PDXSearchClustersTotal/Probed/
+# VectorsInProbedClusters by the cwida IVF method `pdx` (flat granules < 2048 vectors are counted
+# separately in PDXSearchFlatGranules); VectorSearchCandidatesReturned is incremented for every
+# vector index, hnsw included.
 PICKED_EVENTS = [
     "SelectedMarks", "SelectedRanges", "SelectedRows", "ReadCompressedBytes",
     "FilteringMarksWithSecondaryKeysMicroseconds",
     "USearchSearchCount", "USearchSearchVisitedMembers", "USearchSearchComputedDistances",
-    "PDXSearchCount", "PDXSearchScannedValues", "PDXSearchClustersProbed", "PDXSearchClustersTotal",
-    "PDXSearchVectorsVisited", "PDXSearchVectorsPruned",
-    "VectorSearchSharedBoundUpdates", "VectorSearchSharedBoundSkips", "VectorSearchCandidatesReturned",
+    "PDXSearchCount", "PDXSearchClustersTotal", "PDXSearchClustersProbed", "PDXSearchVectorsInProbedClusters",
+    "PDXSearchFlatGranules", "PDXSearchFilteredCount", "PDXSearchScannedValues", "PDXSearchPrunedVectors",
+    "VectorSearchSharedBoundTightenings", "VectorSearchSharedBoundSeededGranules", "VectorSearchCandidatesReturned",
+    "QueryConditionCacheHits", "QueryConditionCacheMisses",
 ]
 
 
@@ -121,20 +126,39 @@ def parse_benchmark_output(text):
 
 # --- derived metrics -----------------------------------------------------------
 
-def derived(events, n_queries, read_rows, dims):
-    """coords_fraction / pruned_fraction / clusters_probed_per_query when the PDX events exist."""
+def derived(events, n_queries, read_rows, dims, rows=None):
+    """Per-query explanatory metrics from the summed ProfileEvents of a measurement:
+    clusters_probed_per_query = PDXSearchClustersProbed / PDXSearchCount (per index granule searched),
+    probed_fraction = PDXSearchClustersProbed / PDXSearchClustersTotal,
+    vectors_in_probed_fraction = PDXSearchVectorsInProbedClusters / (rows * queries),
+    coords_fraction = PDXSearchScannedValues / (rows * dims * queries)  (pdx_bond only),
+    pruned_fraction = PDXSearchPrunedVectors / (rows * queries)          (pdx_bond only),
+    candidates_per_query, shared-bound tightenings / seeded granules per query, plus
+    selected_marks_per_query and read_rows_per_query for every method."""
     d = {}
     if not n_queries:
         return d
+    total, probed = events.get("PDXSearchClustersTotal"), events.get("PDXSearchClustersProbed")
+    searches = events.get("PDXSearchCount")
+    if probed is not None and searches:
+        d["clusters_probed_per_query"] = probed / searches
+    if probed is not None and total:
+        d["probed_fraction"] = probed / total
+    in_probed = events.get("PDXSearchVectorsInProbedClusters")
+    if in_probed is not None and rows:
+        d["vectors_in_probed_fraction"] = in_probed / (rows * n_queries)
     scanned = events.get("PDXSearchScannedValues")
-    if scanned is not None and read_rows and dims:
-        d["coords_fraction"] = scanned / (read_rows * dims)
-    visited, pruned = events.get("PDXSearchVectorsVisited"), events.get("PDXSearchVectorsPruned")
-    if visited and pruned is not None:
-        d["pruned_fraction"] = pruned / visited
-    probed = events.get("PDXSearchClustersProbed")
-    if probed is not None:
-        d["clusters_probed_per_query"] = probed / n_queries
+    if scanned and rows and dims:
+        d["coords_fraction"] = scanned / (rows * dims * n_queries)
+    pruned = events.get("PDXSearchPrunedVectors")
+    if pruned is not None and rows and searches:
+        d["pruned_fraction"] = pruned / (rows * n_queries)
+    if "VectorSearchCandidatesReturned" in events:
+        d["candidates_per_query"] = events["VectorSearchCandidatesReturned"] / n_queries
+    if "VectorSearchSharedBoundTightenings" in events:
+        d["bound_tightenings_per_query"] = events["VectorSearchSharedBoundTightenings"] / n_queries
+    if "VectorSearchSharedBoundSeededGranules" in events:
+        d["bound_seeded_per_query"] = events["VectorSearchSharedBoundSeededGranules"] / n_queries
     if "SelectedMarks" in events:
         d["selected_marks_per_query"] = events["SelectedMarks"] / n_queries
     if read_rows is not None:
@@ -182,8 +206,8 @@ def make_row(meta, sc, ds, phase, rep, stats, bench=None, quality=None, index=No
         # reads / events
         "read_rows": stats.get("read_rows"), "read_bytes": stats.get("read_bytes"), "result_rows": stats.get("result_rows"),
         "profile_events": stats.get("profile_events", {}),
-        # thermal
-        "thermal_suspect": False, "canary_drift": None,
+        # thermal / background load
+        "thermal_suspect": False, "canary_drift": None, "load_avg_1m": None,
         # artifacts
         "explain_path": None, "sql_path": None, "query_log_path": None, "explain_index": None,
     }
@@ -207,7 +231,7 @@ def make_row(meta, sc, ds, phase, rep, stats, bench=None, quality=None, index=No
     for name in PICKED_EVENTS:
         if name in row["profile_events"]:
             row["pe_" + name] = row["profile_events"][name]
-    row.update(derived(row["profile_events"], row["queries"], row["read_rows"], ds.dims))
+    row.update(derived(row["profile_events"], row["queries"], row["read_rows"], ds.dims, ds.rows))
     if extra:
         row.update(extra)
     return row

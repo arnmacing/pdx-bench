@@ -88,8 +88,9 @@ def fig_recall_latency(scen, ds, k, out_dir):
         if g["sweep_name"].notna().any():
             ax.plot(g["recall_mean"], y, "-o", color=color(method), label=label(method), markeredgecolor="white")
             name = SWEEP_LABEL.get(g["sweep_name"].iloc[0], g["sweep_name"].iloc[0])
-            for _, r in g.iterrows():
-                ax.annotate(f"{name}={int(r['sweep_value'])}", (r["recall_mean"], r["lat_p50_us"] / 1000),
+            _, labels = sweep_positions(g)
+            for (_, r), lab in zip(g.iterrows(), labels):
+                ax.annotate(f"{name}={lab}", (r["recall_mean"], r["lat_p50_us"] / 1000),
                             textcoords="offset points", xytext=(5, 4), fontsize=7, color="#52514e")
         else:
             ax.plot(g["recall_mean"], y, "D", color=color(method), label=label(method), markersize=9, markeredgecolor="white")
@@ -132,25 +133,48 @@ def fig_tail(scen, ds, out_dir):
     save(fig, out_dir, f"fig_tail_{ds}")
 
 
+EXPLAIN_COLS = [("clusters_probed_per_query", "clusters probed / granule"), ("vectors_in_probed_fraction", "vectors in probed clusters, fraction"),
+                ("candidates_per_query", "candidate rows returned / query"), ("coords_fraction", "coordinates scanned, fraction"),
+                ("pruned_fraction", "vectors pruned, fraction")]
+
+
+def sweep_positions(g):
+    """x positions of a sweep: for n_probe the value at which every cluster is probed is shown at the
+    real number of clusters per granule (the YAML uses a large sentinel for `all`)."""
+    x = g["sweep_value"].astype(float).values.copy()
+    labels = [str(int(v)) for v in x]
+    if "probed_fraction" in g and g["probed_fraction"].notna().any():
+        full = g["probed_fraction"].fillna(0).values >= 0.999
+        if full.any() and g["clusters_probed_per_query"].notna().any():
+            x[full] = g["clusters_probed_per_query"].values[full]
+            labels = [("all" if f else l) for f, l in zip(full, labels)]
+    return x, labels
+
+
 def fig_explain(scen, ds, out_dir):
-    """PDX explain metrics vs n_probe (small multiples, one axis each). Only if the events exist."""
+    """What the PDX index does per query vs n_probe (small multiples, one metric per axis, recall last).
+    Only drawn when the PDX ProfileEvents exist in the run (s3)."""
     df = base_scenarios(scen)
-    df = df[(df["dataset"] == ds) & df["sweep_name"].notna()]
-    cols = [c for c in ("clusters_probed_per_query", "pruned_fraction", "coords_fraction") if c in df.columns and df[c].notna().any()]
-    df = df[df[cols].notna().any(axis=1)] if cols else df.iloc[0:0]
-    if df.empty:
+    df = df[(df["dataset"] == ds) & df["sweep_name"].notna() & df["kind"].isin(["pdx", "pdx_bond"])]
+    cols = [(c, t) for c, t in EXPLAIN_COLS if c in df.columns and df[c].notna().any()]
+    if df.empty or not cols:
         print(f"[plot] fig_explain_{ds}: no PDX events in the run, skipped")
         return
-    fig, axes = plt.subplots(1, len(cols) + 1, figsize=(3.2 * (len(cols) + 1), 3.4), sharex=True)
+    fig, axes = plt.subplots(1, len(cols) + 1, figsize=(3.1 * (len(cols) + 1), 3.4))
     for method, g in df.groupby("method", sort=False):
         g = g.sort_values("sweep_value")
-        for ax, c in zip(axes, cols + ["recall_mean"]):
-            ax.plot(g["sweep_value"], g[c], "-o", color=color(method), label=label(method), markeredgecolor="white")
-            ax.set_title(c.replace("_", " "))
+        x, labels = sweep_positions(g)
+        for ax, (c, title) in zip(axes, cols + [("recall_mean", f"Recall@{int(g['k'].iloc[0])}")]):
+            ax.plot(x, g[c], "-o", color=color(method), label=label(method), markeredgecolor="white")
+            ax.set_title(title, fontsize=8.5)
             ax.set_xscale("log", base=2)
+            ax.set_xticks(x)
+            ax.set_xticklabels(labels, fontsize=7)
             ax.set_xlabel(SWEEP_LABEL.get(g["sweep_name"].iloc[0], g["sweep_name"].iloc[0]))
-    axes[0].legend()
-    fig.suptitle(f"{ds}: what the PDX index does per query")
+            if c.endswith("fraction"):
+                ax.set_ylim(0, 1.05)
+    axes[0].legend(fontsize=7)
+    fig.suptitle(f"{ds}: what the PDX index does per query (x = clusters probed per granule)")
     save(fig, out_dir, f"fig_explain_{ds}")
 
 

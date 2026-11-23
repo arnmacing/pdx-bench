@@ -7,6 +7,7 @@ quantiles from system.query_log) -> cooldown; canary every 10 scenarios -> DROP 
 Rows go to results/<run_id>/runs.jsonl; finished scenarios are skipped on a re-run."""
 
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -32,6 +33,16 @@ DEFAULTS = {
 
 def now_iso():
     return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def load_avg_1m():
+    try:
+        return round(os.getloadavg()[0], 2)
+    except (OSError, AttributeError):
+        return None
+
+
+BUSY_LOAD_FACTOR = 2.0   # load average above this many times the core count marks the row machine_busy
 
 
 def search_sql(ds, sc, q, select="id", with_format_null=False):
@@ -86,6 +97,7 @@ class Runner:
         # True when other heavy work (e.g. a ClickHouse build) runs on the machine: timing
         # numbers of the run are then not representative and every row carries the flag.
         self.machine_busy = bool(machine_busy or exp.get("machine_busy", False))
+        self.ncpu = os.cpu_count() or 1
         self.p = {k: exp.get(k, v) for k, v in DEFAULTS.items()}
         self.dir = machine.runs_dir / "results" / self.run_id
         for sub in ("sql", "query_log", "explain", "index", "dumps"):
@@ -116,6 +128,12 @@ class Runner:
         if seconds > 0:
             self.log(f"sleep {seconds} s ({why})")
             time.sleep(seconds)
+
+    def load_flags(self):
+        """load_avg_1m of the moment and machine_busy (flag from the CLI/YAML, or load > factor x cores)."""
+        la = load_avg_1m()
+        busy = self.machine_busy or (la is not None and la > BUSY_LOAD_FACTOR * self.ncpu)
+        return {"load_avg_1m": la, "machine_busy": bool(busy)}
 
     def append_row(self, row):
         metrics.validate_row(row, self.schema)
@@ -169,6 +187,8 @@ class Runner:
             "build_options": {k: build.get(k) for k in keep if k in build},
             "hostname": None, "env_snapshot": self.env_snapshot(),
             "scenarios": len(scs), "protocol": dict(self.p), "machine_busy": self.machine_busy,
+            "load_avg_at_start": (lambda la: list(la) if la else None)(os.getloadavg() if hasattr(os, "getloadavg") else None),
+            "cpu_count": self.ncpu, "busy_load_factor": BUSY_LOAD_FACTOR,
             "cold_protocol": "restart server + SYSTEM DROP VECTOR SIMILARITY INDEX CACHE / MARK CACHE / UNCOMPRESSED CACHE; "
                              "OS page cache warm (no purge)",
         }
@@ -242,10 +262,20 @@ class Runner:
         out = self.dir / "index" / f"{sc['block']}.json"
         expr = index_expression(sc["kind"], ds.metric, ds.dims, sc["index_params"])
         have = index_info(self.client, ds)
-        if have.get("type_full") == expr and have.get("granularity_ddl") == sc["granularity"] and out.exists():
-            self.log(f"index of block {sc['block']} already present, reusing {out.name}")
-            with open(out) as f:
-                return json.load(f)
+        if have.get("type_full") == expr and have.get("granularity_ddl") == sc["granularity"]:
+            # the index on the table is the one this block needs: after a crash (own JSON) or built
+            # by the previous block with the identical DDL (e.g. an ablation block of the same method)
+            ddl = f"ALTER TABLE {ds.table} ADD INDEX {INDEX_NAME} vec TYPE {expr} GRANULARITY {sc['granularity']}"
+            for cand in [out] + sorted(self.dir.glob("index/*.json")):
+                if cand.exists():
+                    with open(cand) as f:
+                        info = json.load(f)
+                    if info.get("ddl") == ddl:
+                        self.log(f"index of block {sc['block']} already present (same DDL as {cand.stem}), reusing")
+                        if cand != out:
+                            with open(out, "w") as f:
+                                json.dump(dict(info, reused_from_block=cand.stem), f, indent=1, default=str)
+                        return info
         info = add_index(self.client, ds, sc["kind"], sc["index_params"], sc["granularity"], out_json=out,
                          build_via_insert=self.profile.get("build_via_insert", False))
         self.log(f"index {sc['block']}: wall {info['build_wall_s']} s, peak {info['part_log_peak_memory_bytes']} B, "
@@ -286,8 +316,8 @@ class Runner:
         stats = metrics.query_log_stats(self.client, prefix)
         row = metrics.make_row(self.meta, sc, ds, "cold", 0, stats, index=index,
                                mem={"rss_before_bytes": rss0.get("MemoryResident")},
-                               extra={"timestamp": now_iso(), "thermal_suspect": self.thermal_suspect,
-                                      "machine_busy": self.machine_busy})
+                               extra=dict({"timestamp": now_iso(), "thermal_suspect": self.thermal_suspect},
+                                          **self.load_flags()))
         self.append_row(row)
         self.log(f"cold {sc['scenario_id']}: {n} queries, p50 {stats['lat_p50_us']} us, max {stats['lat_max_us']} us "
                  f"({time.time() - t0:.1f} s)")
@@ -358,7 +388,7 @@ class Runner:
                    "vsi_cache_cells": cache.get("VectorSimilarityIndexCacheCells")}
             extra = {"timestamp": now_iso(), "thermal_suspect": self.thermal_suspect, "canary_drift": self.canary_drift,
                      "explain_path": explain_path, "sql_path": str(sql_path), "query_log_path": str(ql_path),
-                     "explain_index": explain_index, "machine_busy": self.machine_busy}
+                     "explain_index": explain_index, **self.load_flags()}
             row = metrics.make_row(self.meta, sc, ds, phase, rep, stats, bench=bench, quality=quality, index=index,
                                    mem=mem, extra=extra)
             if stats["errors"]:
