@@ -94,14 +94,15 @@ def recall_eps(result_ids, gt_ids, ds, k, eps=EPS):
     return float(per.mean()), per
 
 
-def run_exact(client, ds, filter_name="none", k=10, settings=None):
-    """Exact search through ClickHouse without the index (V1: must equal GT)."""
+def run_exact(client, ds, filter_name="none", k=10, settings=None, n=None):
+    """Exact search through ClickHouse without the index (V1: must equal GT); first n queries."""
     base = {"use_skip_indexes": 0}
     if settings:
         base.update(settings)
     where = where_clause(filter_name)
-    out = np.full((len(ds.queries), k), -1, dtype=np.int64)
-    for qi, q in enumerate(ds.queries):
+    queries = ds.queries if n is None else ds.queries[:n]
+    out = np.full((len(queries), k), -1, dtype=np.int64)
+    for qi, q in enumerate(queries):
         rows = client.rows(f"SELECT id FROM {ds.table}{where} ORDER BY {ds.metric}(vec, {vec_literal(q)}) AS d, id LIMIT {k}",
                            settings=base)
         out[qi, : len(rows)] = [r[0] for r in rows]
