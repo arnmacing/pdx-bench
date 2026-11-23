@@ -11,9 +11,18 @@ import clickhouse_connect
 from .config import ConfigError
 
 
+def _float_literal(x):
+    """9 significant digits round-trip float32 exactly. Integer-valued components (SIFT)
+    must still look like floats: `[1,3,11]` is an Array(UInt8) literal and the vector
+    index is then silently not used (checked on 26.2: full scan, no USearchSearch* events)."""
+    s = f"{float(x):.9g}"
+    if "." not in s and "e" not in s and s not in ("inf", "-inf", "nan"):
+        s += "."
+    return s
+
+
 def vec_literal(vec):
-    """Array literal with 9 significant digits: round-trips float32 exactly."""
-    return "[" + ",".join(f"{float(x):.9g}" for x in vec) + "]"
+    return "[" + ",".join(_float_literal(x) for x in vec) + "]"
 
 
 class Client:
