@@ -56,6 +56,13 @@ profiles:
     build_dir: /Volumes/ClickHouseDev/src/ClickHouse/build_release
     methods: [exact, hnsw, pdx, pdx_bond]
     build_via_insert: false
-    # Decided from the B8 diagnostics on this binary (journal_ws_b3_2026-11-23.md); fail-close:
-    # only settings proven necessary are listed here.
+    # Decided from the B8 diagnostics on this binary (`vbench diag-b8 --profile s3`, SIFT-1M, 200 queries,
+    # journal_ws_b3_2026-11-23.md). Fail-close: only settings proven necessary are listed, and none is:
+    #  - vector_search_with_rescoring = 0 (binary default) is correct on 26.11 for hnsw f32/bf16 and pdx:
+    #    recall@10 identical to rescoring = 1 (0.991 / 0.9915 at ef 64, 1.0 at ef 256; pdx 0.9995 at n_probe = all),
+    #    LIMIT 100 returns 100 rows, returned distances equal the float64 numpy ones (the ORDER BY expression
+    #    is evaluated on the fetched rows). Rescoring = 1 only costs 10-35x latency (whole granules re-read).
+    #  - use_query_condition_cache = 1 (default) does not corrupt filtered ANN queries here: prefilter repeated
+    #    3x with QueryConditionCacheHits = 1/query keeps recall 1.0 and SelectedMarks 123/123, postfilter is
+    #    identical with 1 and 0. Experiment YAMLs still set it to 0 for comparability with s2 (stand-level choice).
     required_settings: {}
