@@ -1,0 +1,36 @@
+# Datasets of the stand. Files are stored in <paths.datasets>/<id>/:
+#   source file (hdf5 / parquet), train.npy (float32), queries.npy, neighbors.npy (hdf5 only),
+#   meta.json (rows, dims, sha256 of files), gt/<filter>_<rows>_<sha7>.npz
+sift1m:
+  source: hdf5
+  url: http://ann-benchmarks.com/sift-128-euclidean.hdf5
+  file: sift-128-euclidean.hdf5
+  sha256: dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984
+  metric: L2Distance
+  dims: 128
+  rows: 1000000
+  queries: 1000                # first 1000 of `test`
+  table: vb_sift1m
+
+glove100:
+  source: hdf5
+  url: http://ann-benchmarks.com/glove-100-angular.hdf5
+  file: glove-100-angular.hdf5
+  sha256: 544af1d5e84e112cd4749571dcfd8ca109818a572f850af75a3a09e093a953c4
+  metric: cosineDistance
+  dims: 100
+  rows: 1183514
+  queries: 1000
+  table: vb_glove100
+
+openai500k:
+  # Not tested locally (16 GB / disk budget): loader written for the lab server.
+  source: hf_parquet
+  repo: KShivendu/dbpedia-entities-openai-1M
+  files: 13                    # first 13 of 26 parquet files, about 500k rows
+  column: openai
+  metric: cosineDistance
+  dims: 1536
+  rows: null                   # known after download; last 1000 rows are held out as queries
+  queries: 1000
+  table: vb_openai500k
