@@ -222,7 +222,7 @@ class Runner:
                 if not blocks or blocks[-1][0] != sc["block"]:
                     blocks.append((sc["block"], []))
                 blocks[-1][1].append(sc)
-            for block_id, block_scs in blocks:
+            for bi, (block_id, block_scs) in enumerate(blocks):
                 pending = [sc for sc in block_scs if not self.scenario_complete(sc)]
                 if not pending:
                     self.log(f"block {block_id}: all {len(block_scs)} scenarios done, skipping")
@@ -232,7 +232,11 @@ class Runner:
                 if ds is None:
                     ds = self.prepare_dataset(pending[0]["dataset"], scs)
                     datasets[ds.id] = ds
-                self.run_block(block_id, ds, pending, len(block_scs) - len(pending))
+                nxt = blocks[bi + 1][1][0] if bi + 1 < len(blocks) else None
+                self.run_block(block_id, ds, pending, len(block_scs) - len(pending),
+                               keep_index=nxt is not None and nxt["dataset"] == ds.id and nxt["kind"] != "exact"
+                               and index_expression(nxt["kind"], ds.metric, ds.dims, nxt["index_params"]) == index_expression(pending[0]["kind"], ds.metric, ds.dims, pending[0]["index_params"])
+                               and nxt["granularity"] == pending[0]["granularity"])
             n = metrics.validate_runs(self.runs_path)
             self.log(f"done: {n} rows in {self.runs_path} valid against schema_runs.json")
         finally:
@@ -283,7 +287,9 @@ class Runner:
         self.sleep(self.p["cooldown_after_build_s"], "cooldown after build")
         return info
 
-    def run_block(self, block_id, ds, pending, n_skipped):
+    def run_block(self, block_id, ds, pending, n_skipped, keep_index=False):
+        """keep_index: the next block needs an index with the identical DDL (ablation block) - leave it
+        on the table so that ensure_index reuses it instead of rebuilding."""
         first = pending[0]
         is_ann = first["kind"] != "exact"
         self.log(f"block {block_id}: {len(pending)} scenarios ({n_skipped} already done)")
@@ -302,8 +308,10 @@ class Runner:
                 self.canary(ds)
             self.run_scenario(ds, sc, index)
             self.scenarios_done += 1
-        if is_ann:
+        if is_ann and not keep_index:
             drop_index(self.client, ds)
+        elif is_ann:
+            self.log(f"block {block_id}: index kept for the next block (same DDL)")
 
     def cold_pass(self, ds, sc, index):
         self.restart_cold()

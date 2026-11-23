@@ -80,15 +80,18 @@ class Validator:
         return "\n".join(r[0] for r in self.client.rows("EXPLAIN indexes = 1 " + search_sql(self.ds, sc, self.ds.queries[0]),
                                                          settings=sc["settings"]))
 
+    V8_MIN_ITERATIONS = 500   # p95/p99 of fewer samples are too noisy for a +-15 % / +-25 % check
+
     def measure(self, sc, prefix):
-        """warmup + one clickhouse-benchmark pass over n queries; server-side stats."""
+        """warmup (n queries) + one clickhouse-benchmark pass of max(n, 500) iterations over the n queries
+        (the file is cycled, so every query is measured several times); server-side stats."""
         path = self.out_dir / f"{self.tag}_{sc['filter']}_k{sc['k']}.sql"
         if not path.exists():
             path.write_text("".join(search_sql(self.ds, sc, q, with_format_null=True) + "\n" for q in self.ds.queries[: self.n]))
         run_benchmark(self.profile["binary"], self.client.host, self.client.tcp_port, path, prefix + "_warm",
-                      iterations=min(20, self.n), settings=dict(sc["settings"], log_queries=0))
+                      iterations=self.n, settings=dict(sc["settings"], log_queries=0))
         run_benchmark(self.profile["binary"], self.client.host, self.client.tcp_port, path, prefix,
-                      iterations=self.n, settings=dict(sc["settings"], log_queries=1))
+                      iterations=max(self.n, self.V8_MIN_ITERATIONS), settings=dict(sc["settings"], log_queries=1))
         return metrics.query_log_stats(self.client, prefix)
 
     # --- checks ----------------------------------------------------------------------
@@ -219,7 +222,7 @@ class Validator:
                 dev = {q: abs(a[q] - b[q]) / a[q] for q in ("lat_p50_us", "lat_p95_us", "lat_p99_us")}
                 ok = same and dev["lat_p50_us"] <= 0.10 and dev["lat_p95_us"] <= 0.15 and dev["lat_p99_us"] <= 0.25
                 self.record("V8 reproducibility", "PASS" if ok else "FAIL", ("[measured under build load] " if self.machine_busy else "") +
-                            f"ids identical: {same}; p50 {a['lat_p50_us'] / 1000:.1f}/{b['lat_p50_us'] / 1000:.1f} ms ({dev['lat_p50_us']:.1%}, <=10%), "
+                            f"ids identical: {same}; {a['queries_finished']} queries/pass; p50 {a['lat_p50_us'] / 1000:.1f}/{b['lat_p50_us'] / 1000:.1f} ms ({dev['lat_p50_us']:.1%}, <=10%), "
                             f"p95 {dev['lat_p95_us']:.1%} (<=15%), p99 {dev['lat_p99_us']:.1%} (<=25%)")
             if self.wanted("V9"):
                 mem = metrics.async_metrics(self.client, self.server.pid())
