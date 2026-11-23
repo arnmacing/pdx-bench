@@ -1,0 +1,33 @@
+# Local development machine: Apple M4 (arm64, 10 cores, 16 GB), macOS.
+# Everything that is machine specific lives here; experiment YAMLs reference
+# profiles by name only. In Docker the same file is machine_docker.yaml.
+machine: m4
+paths:
+  datasets: /Volumes/ClickHouseDev/src/datasets
+  runs: /Volumes/ClickHouseDev/src/vbench_runs          # results/<run_id>, server data, logs
+  logs: /Volumes/ClickHouseDev/src/vbench_runs/logs
+
+# Where already downloaded dataset files can be taken from instead of
+# downloading again (file is symlinked into paths.datasets/<id>/).
+dataset_cache:
+  glove100: /Volumes/ClickHouseDev/src/ClickHouse/tests/performance/.cache/vector_search/glove-100-angular.hdf5
+
+server:
+  host: 127.0.0.1
+  tcp_port: 9100
+  http_port: 8223
+  max_server_memory_usage_to_ram_ratio: 0.5        # 16 GB machine, other agents run in parallel
+  vector_similarity_index_cache_size: 2147483648   # 2 GiB locally (8 GiB on the lab server)
+  mark_cache_size: 1073741824
+  max_build_vector_similarity_index_thread_pool_size: 8
+  query_log_flush_ms: 1000
+  start_timeout_s: 90
+  stop_timeout_s: 120
+
+profiles:
+  s2:
+    description: "S2 prototype: build_full_report, RelWithDebInfo, 2026-06-08; methods exact, hnsw, pdx (brute-force, 3-arg DDL)"
+    binary: /Volumes/ClickHouseDev/src/ClickHouse/build_full_report/programs/clickhouse
+    sha256: 3da81503a9a1ae0bfdc9b33a02beb03bbc611266a48168022a000577ab7dd813
+    methods: [exact, hnsw, pdx_s2]
+    build_via_insert: false

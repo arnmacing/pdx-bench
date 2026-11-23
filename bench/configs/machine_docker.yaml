@@ -1,0 +1,28 @@
+# Lab server inside the pdx-ch Docker image (see Dockerfile / Jenkinsfile).
+machine: docker
+paths:
+  datasets: /data
+  runs: /results
+  logs: /results/logs
+
+dataset_cache: {}
+
+server:
+  host: 127.0.0.1
+  tcp_port: 9100
+  http_port: 8223
+  max_server_memory_usage_to_ram_ratio: 0.7
+  vector_similarity_index_cache_size: 8589934592   # 8 GiB
+  mark_cache_size: 1073741824
+  max_build_vector_similarity_index_thread_pool_size: 8
+  query_log_flush_ms: 1000
+  start_timeout_s: 120
+  stop_timeout_s: 180
+
+profiles:
+  s3:
+    description: "WS-C build (branch pdx-s3): exact, hnsw, pdx_bond, pdx (cwida IVF)"
+    binary: /usr/bin/clickhouse
+    sha256: null          # filled by `vbench server start` on first use if null
+    methods: [exact, hnsw, pdx_bond, pdx]
+    build_via_insert: false

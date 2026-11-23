@@ -1,0 +1,26 @@
+# Pilot run of stage 3 (task B5): SIFT subset, exact + hnsw with 3 ef values.
+# Used today only by `vbench check-settings` (fail-close check of setting names).
+run_id: stage3_pilot
+profile: s2
+datasets: [sift1m]
+k: [10]
+repeats: 3
+queries: 1000
+warmup: 100
+settings:                      # every key must exist in system.settings of the binary
+  max_threads: 8
+  use_skip_indexes_for_top_k: 1
+  use_top_k_dynamic_filtering: 1
+  vector_search_with_rescoring: 1
+  vector_search_index_fetch_multiplier: 1
+methods:
+  exact: {}
+  hnsw:
+    granularity: 64
+    quantization: f32
+    m: 32
+    ef_construction: 128
+    ef_search: [32, 128, 512]      # hnsw_candidate_list_size_for_search
+  pdx_s2:
+    granularity: 64
+filters: [none, sel10]

@@ -38,3 +38,4 @@ COPY bench /bench
 RUN pip3 install --break-system-packages -r /bench/requirements.txt
 
 WORKDIR /bench
+ENV VBENCH_MACHINE=machine_docker

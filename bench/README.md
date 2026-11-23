@@ -1,0 +1,71 @@
+# vbench — стенд для оценки векторного поиска в ClickHouse
+
+Python-пакет `vbench` (этап 3 НИР): запуск серверов ClickHouse с разными бинарями,
+подготовка датасетов, ground truth и Recall@k, прогон матрицы сценариев
+(exact / HNSW / PDX), сбор латентности, пропускной способности, памяти,
+времени построения и размера индекса.
+
+## Установка
+
+```
+python3 -m venv .venv && .venv/bin/pip install -r bench/requirements.txt
+cd bench && ../.venv/bin/python -m vbench --help
+```
+
+В Docker-образе (`Dockerfile`) пакет лежит в `/bench`, датасеты в `/data`,
+результаты в `/results`; переменная `VBENCH_MACHINE=machine_docker` выбирает конфиг.
+
+## Конфиги (`bench/configs/`)
+
+| Файл | Что описывает |
+|---|---|
+| `machine_m4.yaml`, `machine_docker.yaml` | пути (датасеты, результаты, логи), параметры сервера (порты, кэши, лимит памяти), профили бинарей (`binary`, `sha256`, методы) |
+| `datasets.yaml` | источники датасетов, метрика, размерность, число запросов |
+| `stage3_pilot.yaml` и др. | эксперименты: профиль, датасеты, k, методы и их параметры, фильтры, настройки ClickHouse |
+
+Машинный конфиг выбирается через `--machine` или `$VBENCH_MACHINE` (по умолчанию `machine_m4`).
+Все данные вне репозитория: датасеты в `paths.datasets`, данные серверов и результаты в `paths.runs`.
+
+## Команды
+
+```
+python -m vbench server start|stop|status|restart --profile s2
+python -m vbench check-settings stage3_pilot            # настройки YAML должны существовать в system.settings (fail-close)
+python -m vbench prepare-data sift1m --profile s2 [--rows 200000] [--no-load] [--reload]
+python -m vbench index add sift1m --profile s2 --method hnsw --granularity 64 --params '{"m":32,"ef_construction":128}'
+python -m vbench index drop sift1m --profile s2
+python -m vbench gt sift1m --profile s2 --filters none sel10 --v1 10
+python -m vbench run <config>                           # позже (B5)
+```
+
+### Что делает `prepare-data`
+
+1. Скачивает источник (hdf5 с ann-benchmarks.com или parquet с HF), проверяет/записывает sha256.
+2. Конвертирует в `train.npy` (float32) и `queries.npy`; для hdf5 сохраняет `neighbors.npy`.
+   Для OpenAI-1536 последние 1000 строк не вставляются и служат запросами (hold-out).
+3. Загружает `train.npy` через `INSERT ... FORMAT Npy` в `<table>_raw` (движок `Log`),
+   затем `INSERT INTO <table> SELECT toUInt32(rowNumberInAllBlocks()) AS id,
+   toUInt8(cityHash64(id) % 100) AS category, vec FROM <table>_raw SETTINGS max_threads = 1,
+   max_insert_threads = 1` (однопоточно, чтобы `id` совпадал с номером строки `.npy`),
+   `OPTIMIZE TABLE ... FINAL`, `DROP` raw-таблицы.
+4. Проверяет: `count() = N`, вектор по `id` побитово равен `train[id]`, `category` равномерна.
+
+### Ground truth
+
+`SELECT id, <metric>(vec, q) AS d FROM t [WHERE f] ORDER BY d, id LIMIT 100 SETTINGS use_skip_indexes = 0`;
+кэш `<datasets>/<id>/gt/<filter>_<rows>_<key>.npz`, ключ = sha256(train.npy) + предикат + N.
+`recall_at_k` — среднее по запросам |A_k ∩ G_k| / k; `recall_eps` — доля результатов,
+чья дистанция (float64, numpy) не хуже k-й дистанции GT · (1 + 1e-3).
+
+## Структура пакета
+
+```
+vbench/cli.py         argparse-команды
+vbench/config.py      загрузка YAML, пути, профили
+vbench/server.py      config.xml, start/stop (pid-файл, SIGTERM), сброс кэшей
+vbench/client.py      clickhouse-connect (HTTP) + clickhouse client (subprocess), проверка настроек, дампы
+vbench/datasets.py    скачивание, hdf5/parquet -> npy, meta.json
+vbench/schema.py      таблицы, загрузка, проверка, ADD/MATERIALIZE/DROP INDEX с замером
+vbench/groundtruth.py GT-кэш, recall_at_k, recall_eps
+(B5+) scenarios, runner, metrics, aggregate, plots, validate
+```
