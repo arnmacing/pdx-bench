@@ -31,3 +31,8 @@ profiles:
     sha256: 3da81503a9a1ae0bfdc9b33a02beb03bbc611266a48168022a000577ab7dd813
     methods: [exact, hnsw, pdx_s2]
     build_via_insert: false
+    # Checked 2026-11-23 on SIFT-1M: with the default vector_search_with_rescoring = 0 both
+    # hnsw and pdx return wrong rows through the index (recall@10 = 0); with 1 hnsw gives
+    # 0.994 at ef=64 and pdx 1.000. The runner must apply these for every ANN query.
+    required_settings:
+      vector_search_with_rescoring: 1
