@@ -250,10 +250,12 @@ class Runner:
                     ds = self.prepare_dataset(pending[0]["dataset"], scs)
                     datasets[ds.id] = ds
                 nxt = blocks[bi + 1][1][0] if bi + 1 < len(blocks) else None
-                self.run_block(block_id, ds, pending, len(block_scs) - len(pending),
-                               keep_index=nxt is not None and nxt["dataset"] == ds.id and nxt["kind"] != "exact"
-                               and index_expression(nxt["kind"], ds.metric, ds.dims, nxt["index_params"]) == index_expression(pending[0]["kind"], ds.metric, ds.dims, pending[0]["index_params"])
-                               and nxt["granularity"] == pending[0]["granularity"])
+                cur = pending[0]
+                keep = (nxt is not None and nxt["dataset"] == ds.id and nxt["kind"] != "exact" and cur["kind"] != "exact"
+                        and nxt["granularity"] == cur["granularity"]
+                        and index_expression(nxt["kind"], ds.metric, ds.dims, nxt["index_params"])
+                        == index_expression(cur["kind"], ds.metric, ds.dims, cur["index_params"]))
+                self.run_block(block_id, ds, pending, len(block_scs) - len(pending), keep_index=keep)
             n = metrics.validate_runs(self.runs_path)
             self.log(f"done: {n} rows in {self.runs_path} valid against schema_runs.json")
         finally:
