@@ -24,13 +24,21 @@ glove100:
   table: vb_glove100
 
 openai500k:
-  # Not tested locally (16 GB / disk budget): loader written for the lab server.
+  # Full 500k is planned for the lab server; locally (16 GB) `prepare-data openai500k --rows 250000` loads a
+  # 250k subset (the loader downloads only as many parquet files as the subset needs, ~38.5k rows / 350 MB each).
   source: hf_parquet
   repo: KShivendu/dbpedia-entities-openai-1M
-  files: 13                    # first 13 of 26 parquet files, about 500k rows
+  files: 13                    # at most the first 13 of 26 parquet files (about 500k rows); fewer with --rows
   column: openai
   metric: cosineDistance
   dims: 1536
   rows: null                   # known after download; last 1000 rows are held out as queries
   queries: 1000
   table: vb_openai500k
+  # 1536-d rows are ~6 KiB, so the default index_granularity_bytes (10 MiB) makes adaptive marks of ~2048
+  # rows and an index granule of GRANULARITY 16 holds 32k instead of 131k vectors (WS-C C10 finding,
+  # journal_ws_c10_c11). 1 GiB keeps marks at index_granularity = 8192 rows; 0 is rejected by the vector
+  # index ("Vector similarity index can only be used with ... index_granularity_bytes != 0"). The stage-3
+  # GRANULARITY for this dataset is 16 (131 072 rows, ~512 clusters per granule; build RAM ~2x raw = 1.6 GiB).
+  table_settings:
+    index_granularity_bytes: 1073741824

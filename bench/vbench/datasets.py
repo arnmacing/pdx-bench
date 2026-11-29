@@ -6,6 +6,7 @@ Layout: <datasets>/<id>/{source file, train.npy, queries.npy, neighbors.npy, met
 
 import json
 import os
+import ssl
 import time
 import urllib.request
 from pathlib import Path
@@ -19,6 +20,17 @@ HF_FILE = "https://huggingface.co/datasets/{repo}/resolve/main/{path}"
 USER_AGENT = "vbench/0.1 (vector search benchmark)"
 
 
+def _urlopen(req, timeout):
+    """urlopen with the certifi CA bundle when available: the python.org macOS build ships without
+    system certificates and fails the TLS handshake to huggingface.co otherwise."""
+    try:
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        ctx = None
+    return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+
+
 def download(url, dest, expected_sha256=None):
     dest = Path(dest)
     if dest.exists():
@@ -28,7 +40,7 @@ def download(url, dest, expected_sha256=None):
         print(f"[data] downloading {url} -> {dest}")
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         t0 = time.time()
-        with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
+        with _urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
             done = 0
             while True:
                 chunk = r.read(1 << 22)
@@ -90,7 +102,7 @@ def prepare_hdf5(machine, spec, rows=None):
 
 def hf_list_parquet(repo):
     req = urllib.request.Request(HF_API.format(repo=repo), headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with _urlopen(req, timeout=60) as r:
         entries = json.load(r)
     paths = sorted(e["path"] for e in entries if e.get("path", "").endswith(".parquet"))
     if not paths:
@@ -99,40 +111,56 @@ def hf_list_parquet(repo):
 
 
 def prepare_hf_parquet(machine, spec, rows=None):
-    """OpenAI-1536 (KShivendu/dbpedia-entities-openai-1M): first `files` parquet files,
-    last `queries` rows are held out as queries. NOT tested locally (lab server only)."""
+    """OpenAI-1536 (KShivendu/dbpedia-entities-openai-1M): the first parquet files (at most `files`),
+    downloaded one by one until `rows` + `queries` rows are collected (with rows = None: all `files`
+    files); the last `queries` rows are held out as queries. The parquet column is a list<double>."""
     import pyarrow.parquet as pq
 
     ddir = machine.dataset_dir(spec["id"])
     (ddir / "parquet").mkdir(parents=True, exist_ok=True)
     paths = hf_list_parquet(spec["repo"])[: int(spec["files"])]
-    files = []
-    for p in paths:
-        dest = ddir / "parquet" / Path(p).name
-        files.append((dest, download(HF_FILE.format(repo=spec["repo"], path=p), dest)))
     col = spec["column"]
     dims = int(spec["dims"])
-    total = sum(pq.ParquetFile(f).metadata.num_rows for f, _ in files)
     nq = int(spec["queries"])
-    n_all = total if rows is None else min(int(rows) + nq, total)
+    want = None if rows is None else int(rows) + nq
+    files, total = [], 0
+    for p in paths:
+        if want is not None and total >= want:
+            break
+        dest = ddir / "parquet" / Path(p).name
+        files.append((dest, download(HF_FILE.format(repo=spec["repo"], path=p), dest)))
+        total += pq.ParquetFile(dest).metadata.num_rows
+    n_all = total if want is None else min(want, total)
     n_train = n_all - nq
+    if n_train <= 0:
+        raise ConfigError(f"only {total} rows in the downloaded files, need more than {nq}")
     t0 = time.time()
     train = np.lib.format.open_memmap(ddir / "train.npy", mode="w+", dtype=np.float32, shape=(n_train, dims))
     queries = np.empty((nq, dims), dtype=np.float32)
     pos = 0
     for f, _ in files:
-        for batch in pq.ParquetFile(f).iter_batches(batch_size=16384, columns=[col]):
-            block = np.asarray(batch.column(0).to_pylist(), dtype=np.float32)
-            if block.shape[1] != dims:
-                raise ConfigError(f"{f}: dims {block.shape[1]} != {dims}")
-            for row in block:
-                if pos >= n_all:
-                    break
-                if pos < n_train:
-                    train[pos] = row
-                else:
-                    queries[pos - n_train] = row
-                pos += 1
+        if pos >= n_all:
+            break
+        for batch in pq.ParquetFile(f).iter_batches(batch_size=8192, columns=[col]):
+            if pos >= n_all:
+                break
+            arr = batch.column(0)
+            # list<double> -> [n, dims] without the Python round trip of to_pylist()
+            flat = np.asarray(arr.flatten().to_numpy(zero_copy_only=False), dtype=np.float32)
+            if flat.size != len(arr) * dims:
+                raise ConfigError(f"{f}: {flat.size} values for {len(arr)} rows, dims != {dims}?")
+            block = flat.reshape(len(arr), dims)
+            take = min(len(block), n_all - pos)
+            lo, hi = pos, pos + take
+            if hi <= n_train:
+                train[lo:hi] = block[:take]
+            elif lo >= n_train:
+                queries[lo - n_train:hi - n_train] = block[:take]
+            else:
+                cut = n_train - lo
+                train[lo:n_train] = block[:cut]
+                queries[0:hi - n_train] = block[cut:take]
+            pos = hi
     if pos != n_all:
         raise ConfigError(f"read {pos} rows, expected {n_all}")
     train.flush()

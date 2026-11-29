@@ -26,7 +26,13 @@ SHORT_NAMES = {
 }
 SELECTIVITY_NOMINAL = {"none": 1.0, "sel50": 0.5, "sel10": 0.1, "sel1": 0.01}
 EXACT_KINDS = {"exact"}
-ANN_KINDS = {"hnsw", "pdx_s2", "pdx", "pdx_bond"}
+# `pdx_scalar` is the cwida IVF index of `pdx` (identical DDL, the index is reused) queried with
+# vector_search_pdx_kernels = 'scalar' (C9: scalar distance kernels, auto-vectorisation off). The runner
+# issues SYSTEM DROP VECTOR SIMILARITY INDEX CACHE whenever the kernel variant of consecutive scenarios
+# changes (the variant is bound to the cached granule) and records PDXSearchKernelVariantMismatch.
+ANN_KINDS = {"hnsw", "pdx_s2", "pdx", "pdx_scalar", "pdx_bond"}
+PDX_KINDS = {"pdx", "pdx_scalar"}
+KERNELS_SETTING = "vector_search_pdx_kernels"
 
 
 def _as_list(x):
@@ -119,6 +125,10 @@ def expand(exp, required_settings=None):
                                         settings.update(method_settings)
                                         if not is_ann:
                                             settings["use_skip_indexes"] = 0
+                                        if kind == "pdx_scalar":
+                                            settings[KERNELS_SETTING] = "scalar"
+                                        elif kind == "pdx":
+                                            settings.setdefault(KERNELS_SETTING, "auto")
                                         if strategy:
                                             settings["vector_search_filter_strategy"] = strategy
                                             settings["vector_search_index_fetch_multiplier"] = mult
@@ -170,8 +180,10 @@ def all_setting_names(exp, profile):
     """Every ClickHouse setting the experiment can touch (for the fail-close check)."""
     names = set(exp.get("settings") or {})
     names.update(profile.get("required_settings") or {})
-    for block in (exp.get("methods") or {}).values():
+    for method, block in (exp.get("methods") or {}).items():
         block = block or {}
+        if block.get("kind", method) in PDX_KINDS:
+            names.add(KERNELS_SETTING)
         names.update(block.get("settings") or {})
         names.update(block.get("sweep") or {})
         names.update(block.get("ablation") or {})

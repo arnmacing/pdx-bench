@@ -40,8 +40,21 @@ python -m vbench aggregate stage3_pilot                  # runs.jsonl -> scenari
 python -m vbench plot stage3_pilot [--out DIR]           # report/figures/*.pdf,png
 python -m vbench tables stage3_pilot [--check]           # report/tables/*.tex (--check: компиляция xelatex)
 python -m vbench validate --profile s3 --dataset sift1m  # V1-V10, код выхода 1 при FAIL (V3/V4/V5 по pdx и pdx_bond на s3)
+python -m vbench run stage3_main_s3                     # отчётный прогон этапа 3 (B9): SIFT-1M + GloVe-100, k 10/100, Q 1000, R 3
 python -m vbench diag-b8 --profile s3 --dataset sift1m --queries 200   # диагностика B8: rescoring 0/1, условный кэш, hnsw bf16 vs f32
 ```
+
+### Методы (`kind` в YAML)
+
+`exact` (без индекса, `use_skip_indexes = 0`), `hnsw` (usearch; `quantization`, `m`, `ef_construction`; свип
+`hnsw_candidate_list_size_for_search`), `pdx_s2` (прототип S2, brute-force), `pdx` (cwida IVF; свип
+`vector_search_pdx_n_probe`, сентинел `1000000` = все кластеры; абляция `vector_search_pdx_shared_pruning_bound`),
+`pdx_scalar` (тот же индекс, что `pdx`, — DDL совпадает и индекс переиспользуется, — но запросы идут с
+`vector_search_pdx_kernels = 'scalar'`: скалярные ядра дистанций, C9), `pdx_bond` (своё ядро, точное отсечение).
+Протокол C9 для вариантов ядер: вариант привязан к грануле в кэше индекса, поэтому драйвер перед первым запросом
+сценария `pdx`/`pdx_scalar`, чей вариант отличается от загруженного в кэш, выполняет `SYSTEM DROP VECTOR SIMILARITY
+INDEX CACHE` (после рестарта сервера кэш пуст); в строке результата есть `pdx_kernels` и
+`pe_PDXSearchKernelVariantMismatch` (должно быть 0), в `run.log` — предупреждение при ненулевом значении.
 
 ### Протокол `run`
 
@@ -81,6 +94,14 @@ env_snapshot.sh), canary.csv, sql/, query_log/, explain/, index/, dumps/}`. Ст
 кэш `<datasets>/<id>/gt/<filter>_<rows>_<key>.npz`, ключ = sha256(train.npy) + предикат + N.
 `recall_at_k` — среднее по запросам |A_k ∩ G_k| / k; `recall_eps` — доля результатов,
 чья дистанция (float64, numpy) не хуже k-й дистанции GT · (1 + 1e-3).
+
+## Замечания по датасетам
+
+- OpenAI-1536 (`openai500k`): строки по 6 КиБ, при `index_granularity_bytes` по умолчанию (10 МиБ) марки
+  адаптивно режутся по ~2048 строк и гранула индекса `GRANULARITY 16` содержит 32k вместо 131k векторов (C10).
+  В `datasets.yaml` для этого датасета задано `table_settings: {index_granularity_bytes: 1073741824}`
+  (`load_table` добавляет их в `SETTINGS` таблицы); `0` вектороный индекс не принимает. Локально загружается
+  подмножество: `prepare-data openai500k --rows 250000` — скачиваются только нужные parquet-файлы (по ~38,5k строк).
 
 ## Замечания по бинарю `s2` (проверено 2026-11-23)
 

@@ -1,0 +1,63 @@
+# Stage-3 report run (B9) on the S3 binary (WS-C final state, C11 df832bc): SIFT-1M and GloVe-100 in full,
+# GRANULARITY 64 (index_granularity 8192, wide parts -> index granules of 524 288 rows, ~2048 clusters each),
+# k = 10 and 100, Q = 1000, R = 3, no filters. Methods: exact; hnsw f32 M=32 ef_c=128 with ef 16...512;
+# hnsw_bf16 (ClickHouse default quantization) ef 64/256; pdx (cwida IVF) n_probe 1...64 and all;
+# pdx at n_probe 16 with the shared pruning bound off (ablation, same index reused); pdx_scalar (same index,
+# vector_search_pdx_kernels = scalar, cache dropped between variants) at n_probe 16 and all; pdx_bond.
+# vector_search_with_rescoring stays at the binary default 0 (B8: correct on 26.11); use_query_condition_cache
+# = 0 is a stand-level choice (the stand repeats identical queries), not a required setting of s3.
+# Protocol per index block: build (timed) -> cold pass (restart + DROP caches, 20 queries) -> per scenario:
+# warmup 100 -> recall pass 1000 -> measure 3 x 1000 -> cooldown 15 s; exact canary every 10 scenarios.
+run_id: stage3_main_s3
+profile: s3
+datasets: [sift1m, glove100]
+k: [10, 100]
+repeats: 3
+queries: 1000
+warmup: 100
+cold_queries: 20
+cooldown_s: 15
+cooldown_after_build_s: 60
+canary_every: 10
+seed: 42
+settings:                      # every key must exist in system.settings of the binary (fail-close)
+  max_threads: 8
+  use_skip_indexes_for_top_k: 1
+  use_top_k_dynamic_filtering: 1
+  vector_search_index_fetch_multiplier: 1
+  use_query_condition_cache: 0  # the stand repeats identical queries on purpose (B5 finding on s2)
+methods:
+  exact: {}
+  hnsw:
+    granularity: 64
+    quantization: f32
+    m: 32
+    ef_construction: 128
+    sweep:
+      hnsw_candidate_list_size_for_search: [16, 32, 64, 128, 256, 512]
+  hnsw_bf16:                    # "as shipped": ClickHouse default quantization bf16
+    kind: hnsw
+    granularity: 64
+    quantization: bf16
+    m: 32
+    ef_construction: 128
+    sweep:
+      hnsw_candidate_list_size_for_search: [64, 256]
+  pdx:                          # cwida IVF, 3-arg DDL (n_probe from the query setting), kernels auto
+    granularity: 64
+    sweep:
+      vector_search_pdx_n_probe: [1, 2, 4, 8, 16, 32, 64, 1000000]   # 1000000 >= clusters per granule = all
+  pdx_nobound:                  # same index as `pdx` (reused, not rebuilt): shared pruning bound off
+    kind: pdx
+    granularity: 64
+    sweep:
+      vector_search_pdx_n_probe: [16]
+    ablation:
+      vector_search_pdx_shared_pruning_bound: [0]
+  pdx_scalar:                   # same index as `pdx`, scalar distance kernels (C9 ablation of SIMD)
+    granularity: 64
+    sweep:
+      vector_search_pdx_n_probe: [16, 1000000]
+  pdx_bond:
+    granularity: 64
+filters: [none]

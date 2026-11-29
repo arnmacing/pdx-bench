@@ -21,10 +21,11 @@ from .config import BENCH_DIR  # noqa: E402
 METHOD_COLORS = {
     "exact": "#2a78d6", "exact_plain": "#008300",
     "hnsw": "#eb6834", "hnsw_bf16": "#eda100",
-    "pdx_s2": "#1baf7a", "pdx_bond": "#e87ba4", "pdx_core": "#e87ba4", "pdx": "#6250d6",
+    "pdx_s2": "#1baf7a", "pdx_bond": "#e87ba4", "pdx_core": "#e87ba4", "pdx": "#6250d6", "pdx_scalar": "#9c8fe8",
 }
 METHOD_LABELS = {"exact": "exact (brute force)", "pdx_s2": "pdx_s2 (S2, brute force)", "hnsw": "hnsw f32",
-                 "hnsw_bf16": "hnsw bf16", "pdx": "pdx (cwida IVF)", "pdx_bond": "pdx_bond"}
+                 "hnsw_bf16": "hnsw bf16", "pdx": "pdx (cwida IVF)", "pdx_scalar": "pdx, scalar kernels",
+                 "pdx_bond": "pdx_bond"}
 GRAY = "#8a8985"
 SWEEP_LABEL = {"hnsw_candidate_list_size_for_search": "ef", "vector_search_pdx_n_probe": "n_probe"}
 
@@ -155,7 +156,7 @@ def fig_explain(scen, ds, out_dir):
     """What the PDX index does per query vs n_probe (small multiples, one metric per axis, recall last).
     Only drawn when the PDX ProfileEvents exist in the run (s3)."""
     df = base_scenarios(scen)
-    df = df[(df["dataset"] == ds) & df["sweep_name"].notna() & df["kind"].isin(["pdx", "pdx_bond"])]
+    df = df[(df["dataset"] == ds) & df["sweep_name"].notna() & df["kind"].isin(["pdx", "pdx_scalar", "pdx_bond"])]
     cols = [(c, t) for c, t in EXPLAIN_COLS if c in df.columns and df[c].notna().any()]
     if df.empty or not cols:
         print(f"[plot] fig_explain_{ds}: no PDX events in the run, skipped")

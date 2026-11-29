@@ -28,6 +28,7 @@ N_PROBE_ALL = 1_000_000   # >= clusters of any granule -> every cluster is probe
 PDX_EVENTS = ("PDXSearchCount", "PDXSearchClustersTotal", "PDXSearchClustersProbed", "PDXSearchVectorsInProbedClusters",
               "PDXSearchFlatGranules")
 V6_THRESHOLD = {"sift1m": 0.98, "glove100": 0.90}
+V3_MIN_RECALL = 0.999   # id-recall and eps-recall of `pdx` at n_probe = all (ADSampling, cwida: recall loss < 0.005)
 RSS_LIMIT = 10 * 2**30
 
 
@@ -113,9 +114,12 @@ class Validator:
                     f"recall@100 = {r:.4f}, eps-recall = {e:.4f}")
 
     def v3(self):
-        """V3: `pdx` (cwida IVF) with n_probe = all clusters is exact up to ADSampling: eps-recall 1.0,
-        id-recall >= 0.999, and the events prove that every cluster was probed. On the same index
-        V5 (pdx part): recall monotonic in n_probe (1, 4, 16, all), latency reported."""
+        """V3: `pdx` (cwida IVF) with n_probe = all clusters is exact up to ADSampling: eps-recall >= 0.999
+        and id-recall >= 0.999 (decision of 2026-11-30: the ADSampling pruner of cwida/PDX is probabilistic
+        even when every cluster is probed - on SIFT-1M it deterministically drops 1 neighbour in ~1000 by
+        +0.18 % of the 10-th distance, journal_ws_b3; the exact-pruning `pdx_bond` must give 1.0 in V4),
+        and the events prove that every cluster was probed. On the same index V5 (pdx part): recall
+        monotonic in n_probe (1, 4, 16, all), latency reported."""
         if "pdx" not in self.methods:
             self.record("V3 PDX n_probe=all", "SKIPPED", f"profile {self.profile['name']} has no IVF method `pdx` (S2 is brute-force)")
             return
@@ -130,9 +134,10 @@ class Validator:
             ev = {k: pe.get(k, 0) for k in PDX_EVENTS}
             all_probed = ev["PDXSearchClustersTotal"] > 0 and ev["PDXSearchClustersProbed"] == ev["PDXSearchClustersTotal"]
             all_vectors = ev["PDXSearchVectorsInProbedClusters"] == self.ds.rows * self.n
-            ok = e >= 1.0 and r >= 0.999 and all_probed and all_vectors
+            ok = e >= V3_MIN_RECALL and r >= V3_MIN_RECALL and all_probed and all_vectors
             self.record("V3 PDX n_probe=all", "PASS" if ok else "FAIL",
-                        f"recall@10 = {r:.4f} (>= 0.999), eps-recall = {e:.4f} (= 1.0); clusters probed {ev['PDXSearchClustersProbed']} "
+                        f"recall@10 = {r:.4f} (>= {V3_MIN_RECALL}), eps-recall = {e:.4f} (>= {V3_MIN_RECALL}, ADSampling is probabilistic); "
+                        f"clusters probed {ev['PDXSearchClustersProbed']} "
                         f"of {ev['PDXSearchClustersTotal']} ({ev['PDXSearchCount'] // max(self.n, 1)} granules/query, "
                         f"{ev['PDXSearchFlatGranules']} flat), vectors in probed clusters = rows x queries: {all_vectors}; "
                         f"p50 {stats['lat_p50_us'] / 1000:.1f} ms; index built in {info['build_wall_s']} s")

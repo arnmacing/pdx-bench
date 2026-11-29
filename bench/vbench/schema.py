@@ -39,9 +39,13 @@ def load_table(client, ds, drop_existing=False):
         client.command(f"DROP TABLE IF EXISTS {table}")
     client.command(f"DROP TABLE IF EXISTS {raw}")
     client.command(f"CREATE TABLE {raw} (vec Array(Float32)) ENGINE = Log")
+    # Per-dataset MergeTree settings (datasets.yaml `table_settings`): with 1536-d rows (6 KiB each) the
+    # default index_granularity_bytes = 10 MiB cuts marks at ~2048 rows, so the index granule of
+    # GRANULARITY 16 would hold 32k instead of 131k vectors (C10 finding); openai500k sets it to 1 GiB.
+    extra = "".join(f", {k} = {v}" for k, v in (ds.spec.get("table_settings") or {}).items())
     client.command(
         f"CREATE TABLE {table} (id UInt32, category UInt8, vec Array(Float32)) "
-        f"ENGINE = MergeTree ORDER BY id SETTINGS index_granularity = 8192"
+        f"ENGINE = MergeTree ORDER BY id SETTINGS index_granularity = 8192{extra}"
     )
     timings = {}
     t0 = time.time()
@@ -103,9 +107,10 @@ def index_expression(method, metric, dims, params):
     if method == "pdx_s2":
         # S2 prototype: brute-force PDX, exactly 3 arguments, no n_probe
         return f"vector_similarity('pdx', '{metric}', {dims})"
-    if method == "pdx":
+    if method in ("pdx", "pdx_scalar"):
         # cwida IVF: 3 arguments, or 4 with the default number of probed clusters
-        # (query setting vector_search_pdx_n_probe overrides it; 0 = DDL/auto)
+        # (query setting vector_search_pdx_n_probe overrides it; 0 = DDL/auto).
+        # pdx_scalar is the same index queried with vector_search_pdx_kernels = 'scalar'.
         if params.get("n_probe") is not None:
             return f"vector_similarity('pdx', '{metric}', {dims}, {int(params['n_probe'])})"
         return f"vector_similarity('pdx', '{metric}', {dims})"

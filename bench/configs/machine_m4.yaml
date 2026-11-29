@@ -44,17 +44,19 @@ profiles:
       vector_search_with_rescoring: 1
       use_query_condition_cache: 0
   s3:
-    description: "S3 (WS-C): build_release of branch pdx-s3, Release, ENABLE_PDX=ON, 2026-11-23; methods exact, hnsw, pdx (cwida IVF, 3/4-arg DDL, n_probe), pdx_bond (own kernel, 3-arg DDL)"
-    # Copy of ClickHouse/build_release/programs/clickhouse taken 2026-11-23 22:28 (the build dir is
+    description: "S3 (WS-C): build_release of branch pdx-s3, Release, ENABLE_PDX=ON, 2026-11-30 (C11 df832bc); methods exact, hnsw, pdx (cwida IVF, 3/4-arg DDL, n_probe), pdx_scalar (same index, vector_search_pdx_kernels = scalar), pdx_bond (own kernel, 3-arg DDL)"
+    # Copy of ClickHouse/build_release/programs/clickhouse taken 2026-11-30 00:24 (the build dir is
     # rebuilt incrementally by WS-C, the copy is immutable). Git commit of the ClickHouse checkout at copy
-    # time: 2445d52c9fd25076941396b2dd0fec6f0e6c1b6a ("Share the pruning bound between the granules of
-    # PDX vector similarity indexes", C7).
-    binary: /Volumes/ClickHouseDev/src/bin/clickhouse-s3-2445d52-2026-11-23
-    sha256: e44dbe58ef44cd898894e1fece90fb1972529ed5049455a328e1e445385008c6
-    git_commit: 2445d52c9fd25076941396b2dd0fec6f0e6c1b6a
+    # time: df832bc140c8f6014180a357d90546c2eb446969 ("Document the pdx methods, extend the perf and stress
+    # tests, classify MPL licenses", C11; code state after C9 kernels switch and C10 build memory).
+    # Previous copy (C7 state, 2026-11-23): /Volumes/ClickHouseDev/src/bin/clickhouse-s3-2445d52-2026-11-23,
+    # sha256 e44dbe58ef44cd898894e1fece90fb1972529ed5049455a328e1e445385008c6 (pilot and B8 ran on it).
+    binary: /Volumes/ClickHouseDev/src/bin/clickhouse-s3-df832bc-2026-11-30
+    sha256: bc8bfd6f6de804815f41a4a691a5ef946df31e32de0626963ba9a6eaa75052a8
+    git_commit: df832bc140c8f6014180a357d90546c2eb446969
     repo: /Volumes/ClickHouseDev/src/ClickHouse
     build_dir: /Volumes/ClickHouseDev/src/ClickHouse/build_release
-    methods: [exact, hnsw, pdx, pdx_bond]
+    methods: [exact, hnsw, pdx, pdx_scalar, pdx_bond]
     build_via_insert: false
     # Decided from the B8 diagnostics on this binary (`vbench diag-b8 --profile s3`, SIFT-1M, 200 queries,
     # journal_ws_b3_2026-11-23.md). Fail-close: only settings proven necessary are listed, and none is:

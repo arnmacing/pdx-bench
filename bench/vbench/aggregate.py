@@ -10,7 +10,7 @@ from . import metrics
 
 ID_COLS = ["run_id", "scenario_id", "block", "profile", "binary_version", "dataset", "rows", "dims", "metric", "k",
            "method", "kind", "granularity", "filter", "selectivity_nominal", "selectivity_measured",
-           "filter_strategy", "fetch_multiplier", "rescoring", "mode", "concurrency", "queries", "explain_index",
+           "filter_strategy", "fetch_multiplier", "rescoring", "pdx_kernels", "mode", "concurrency", "queries", "explain_index",
            "index_ddl", "index_build_wall_s", "index_part_log_ms", "index_peak_memory_bytes",
            "index_compressed_bytes", "index_uncompressed_bytes", "index_to_column_ratio",
            "vec_compressed_bytes", "vec_uncompressed_bytes", "parts", "granules",

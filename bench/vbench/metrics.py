@@ -20,6 +20,7 @@ PICKED_EVENTS = [
     "PDXSearchCount", "PDXSearchClustersTotal", "PDXSearchClustersProbed", "PDXSearchVectorsInProbedClusters",
     "PDXSearchFlatGranules", "PDXSearchFilteredCount", "PDXSearchScannedValues", "PDXSearchPrunedVectors",
     "VectorSearchSharedBoundTightenings", "VectorSearchSharedBoundSeededGranules", "VectorSearchCandidatesReturned",
+    "PDXSearchKernelVariantMismatch",   # C9: searches whose cached granule was loaded with another kernel variant (must be 0)
     "QueryConditionCacheHits", "QueryConditionCacheMisses",
 ]
 
@@ -186,6 +187,7 @@ def make_row(meta, sc, ds, phase, rep, stats, bench=None, quality=None, index=No
         "selectivity_nominal": sc["selectivity_nominal"], "selectivity_measured": sc.get("selectivity_measured"),
         "filter_strategy": sc["filter_strategy"], "fetch_multiplier": sc["fetch_multiplier"],
         "rescoring": sc["settings"].get("vector_search_with_rescoring"),
+        "pdx_kernels": sc["settings"].get("vector_search_pdx_kernels") if sc["kind"] in ("pdx", "pdx_scalar") else None,
         "settings": sc["settings"], "mode": sc["mode"], "concurrency": sc["concurrency"],
         "queries": stats.get("queries_finished"),
         # quality

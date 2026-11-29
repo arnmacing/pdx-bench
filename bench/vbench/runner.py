@@ -114,6 +114,9 @@ class Runner:
         self.thermal_suspect = False
         self.canary_drift = None
         self.canary_base = {}
+        # kernel variant (vector_search_pdx_kernels) of the granules currently in the server's vector index
+        # cache: None = nothing of `pdx` loaded since the last restart / DROP CACHE (C9 protocol)
+        self.cached_kernels = None
         self.log_file = open(self.dir / "run.log", "a")
 
     # --- helpers --------------------------------------------------------------
@@ -162,6 +165,20 @@ class Runner:
         self.server.restart()
         self.client._http = None
         drop_caches(self.client)
+        self.cached_kernels = None
+
+    def ensure_kernels(self, sc):
+        """C9 protocol: the kernel variant (auto / scalar) is bound to the cached granule, so before the first
+        query of a `pdx` scenario whose vector_search_pdx_kernels differs from what is in the cache the
+        vector index cache is dropped (the warmup then reloads the granules with the variant of the query).
+        PDXSearchKernelVariantMismatch of the measurement must then be 0 (checked in run_scenario)."""
+        if sc["kind"] not in scenarios.PDX_KINDS:
+            return
+        want = str(sc["settings"].get(scenarios.KERNELS_SETTING, "auto"))
+        if self.cached_kernels is not None and self.cached_kernels != want:
+            self.log(f"kernels {self.cached_kernels} -> {want}: SYSTEM DROP VECTOR SIMILARITY INDEX CACHE")
+            self.client.command("SYSTEM DROP VECTOR SIMILARITY INDEX CACHE")
+        self.cached_kernels = want
 
     # --- run_meta -------------------------------------------------------------
 
@@ -317,6 +334,7 @@ class Runner:
         self.restart_cold()
         prefix = f"{self.run_id}_{sc['scenario_id']}_cold"
         n = min(self.p["cold_queries"], len(ds.queries))
+        self.ensure_kernels(sc)
         rss0 = metrics.async_metrics(self.client, self.server.pid())
         t0 = time.time()
         for i in range(n):
@@ -368,6 +386,7 @@ class Runner:
         sql_path = self.sql_file(ds, sc)
         n = min(self.p["queries"], len(ds.queries))
         self.log(f"scenario {self.scenarios_done + 1}: {sid}")
+        self.ensure_kernels(sc)
         rss0 = metrics.async_metrics(self.client, self.server.pid())
         # warmup: first `warmup` queries, not logged
         self.benchmark(sql_path, f"{self.run_id}_{sid}_warm", iterations=min(self.p["warmup"], n),
@@ -401,10 +420,15 @@ class Runner:
                                    mem=mem, extra=extra)
             if stats["errors"]:
                 self.log(f"WARNING: {stats['errors']} failed queries in {prefix}")
+            mismatch = stats["profile_events"].get("PDXSearchKernelVariantMismatch", 0)
+            if mismatch:
+                self.log(f"WARNING: PDXSearchKernelVariantMismatch = {mismatch} in {prefix} "
+                         f"(granules searched with another kernel variant than requested)")
             self.append_row(row)
             self.log(f"  {phase} rep {rep}: p50 {stats['lat_p50_us']} us, p95 {stats['lat_p95_us']} us, "
                      f"p99 {stats['lat_p99_us']} us, qps {stats['qps'] and round(stats['qps'], 2)}, "
-                     f"recall {quality and round(quality['recall_mean'], 4)}, explain_index {explain_index}")
+                     f"recall {quality and round(quality['recall_mean'], 4)}, explain_index {explain_index}"
+                     + (f", kernels {row['pdx_kernels']} (mismatch {mismatch})" if row.get("pdx_kernels") else ""))
         self.log(f"  scenario {sid} took {time.time() - t_start:.0f} s")
         self.sleep(self.p["cooldown_s"], "cooldown")
 
