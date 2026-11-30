@@ -157,6 +157,8 @@ def fig_explain(scen, ds, out_dir):
     Only drawn when the PDX ProfileEvents exist in the run (s3)."""
     df = base_scenarios(scen)
     df = df[(df["dataset"] == ds) & df["sweep_name"].notna() & df["kind"].isin(["pdx", "pdx_scalar", "pdx_bond"])]
+    if not df.empty:
+        df = df[df["k"] == df["k"].min()]   # one k per figure (candidates / query scale with k)
     cols = [(c, t) for c, t in EXPLAIN_COLS if c in df.columns and df[c].notna().any()]
     if df.empty or not cols:
         print(f"[plot] fig_explain_{ds}: no PDX events in the run, skipped")
@@ -175,7 +177,7 @@ def fig_explain(scen, ds, out_dir):
             if c.endswith("fraction"):
                 ax.set_ylim(0, 1.05)
     axes[0].legend(fontsize=7)
-    fig.suptitle(f"{ds}: what the PDX index does per query (x = clusters probed per granule)")
+    fig.suptitle(f"{ds}: what the PDX index does per query, k = {int(df['k'].iloc[0])} (x = clusters probed per granule)")
     save(fig, out_dir, f"fig_explain_{ds}")
 
 
