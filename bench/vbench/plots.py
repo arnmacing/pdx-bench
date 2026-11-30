@@ -112,7 +112,7 @@ def fig_tail(scen, ds, out_dir):
         return
     k = int(df["k"].min())
     ops = operating_points(df[df["k"] == k])
-    fig, ax = plt.subplots(figsize=(6.2, 3.8))
+    fig, ax = plt.subplots(figsize=(max(6.2, 1.25 * len(ops)), 3.8))
     quantiles = ["lat_p50_us", "lat_p95_us", "lat_p99_us"]
     width = 0.8 / len(quantiles)
     x = np.arange(len(ops))
@@ -126,8 +126,8 @@ def fig_tail(scen, ds, out_dir):
                         ha="center", fontsize=6.5, color="#52514e")
     ax.set_yscale("log")
     ax.set_xticks(x)
-    ax.set_xticklabels([f"{label(r['method'])}\n" + (f"{SWEEP_LABEL.get(r['sweep_name'], r['sweep_name'])}={int(r['sweep_value'])}, " if pd.notna(r["sweep_name"]) else "")
-                        + f"R@{k}={r['recall_mean']:.3f}" for _, r in ops.iterrows()], fontsize=7.5)
+    ax.set_xticklabels([f"{label(r['method'])}\n" + (f"{SWEEP_LABEL.get(r['sweep_name'], r['sweep_name'])}={sweep_positions(r.to_frame().T)[1][0]}\n" if pd.notna(r["sweep_name"]) else "")
+                        + f"R@{k}={r['recall_mean']:.3f}" for _, r in ops.iterrows()], fontsize=7)
     ax.set_ylabel("latency, ms (log)")
     ax.set_title(f"{ds}: p50 / p95 / p99 at the operating point (recall >= 0.95 or best)")
     ax.legend(title="quantile (shade)", loc="upper left")
@@ -190,7 +190,7 @@ def fig_cold_warm(scen, out_dir):
     for ds, g in df.groupby("dataset", sort=False):
         rows.append(operating_points(g[g["k"] == g["k"].min()]).assign(dataset=ds))
     ops = pd.concat(rows)
-    fig, ax = plt.subplots(figsize=(6.2, 3.8))
+    fig, ax = plt.subplots(figsize=(max(6.2, 1.0 * len(ops)), 3.8))
     x = np.arange(len(ops))
     w = 0.38
     ax.bar(x - w / 2, ops["cold_p50_us"] / 1000, w, color=[color(m) for m in ops["method"]], alpha=0.45,
@@ -204,7 +204,7 @@ def fig_cold_warm(scen, out_dir):
                     xytext=(0, 2), ha="center", fontsize=6.5, color="#52514e")
     ax.set_yscale("log")
     ax.set_xticks(x)
-    ax.set_xticklabels([f"{r['dataset']}\n{label(r['method'])}" for _, r in ops.iterrows()], fontsize=7.5)
+    ax.set_xticklabels([f"{r['dataset']}\n{label(r['method'])}" for _, r in ops.iterrows()], fontsize=6.5)
     ax.set_ylabel("p50 latency, ms (log)")
     ax.set_title("Cold vs warm p50 (shade = state, colour = method)")
     ax.legend(loc="upper left")
