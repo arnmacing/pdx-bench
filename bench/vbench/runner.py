@@ -102,6 +102,10 @@ class Runner:
             machine.server = {**machine.server, **overrides}
             machine.raw = {**machine.raw, "server": machine.server}
         self.resume = resume
+        # Invocation tag in every query_id prefix: a resumed run re-measures a rep under the same scenario id, and
+        # without the tag query_log_stats would mix the old (deleted) rep's queries with the new ones (seen on
+        # 2026-12-15: p99 937 s of a re-measured rep came from the 2026-12-01 queries of the same prefix).
+        self.attempt = "a" + time.strftime("%Y%m%d%H%M%S")
         self.keep_server = keep_server
         self.limit = limit
         # True when other heavy work (e.g. a ClickHouse build) runs on the machine: timing
@@ -344,7 +348,7 @@ class Runner:
 
     def cold_pass(self, ds, sc, index):
         self.restart_cold()
-        prefix = f"{self.run_id}_{sc['scenario_id']}_cold"
+        prefix = f"{self.run_id}_{sc['scenario_id']}_cold_{self.attempt}"
         n = min(self.p["cold_queries"], len(ds.queries))
         self.ensure_kernels(sc)
         rss0 = metrics.async_metrics(self.client, self.server.pid())
@@ -374,7 +378,7 @@ class Runner:
 
     def recall_pass(self, ds, sc):
         n = min(self.p["queries"], len(ds.queries))
-        prefix = f"{self.run_id}_{sc['scenario_id']}_recall"
+        prefix = f"{self.run_id}_{sc['scenario_id']}_recall_{self.attempt}"
         ids = np.full((n, sc["k"]), -1, dtype=np.int64)
         for i in range(n):
             rows = self.client.rows(search_sql(ds, sc, ds.queries[i]), settings=dict(sc["settings"], query_id=f"{prefix}_{i}"))
@@ -411,7 +415,7 @@ class Runner:
             phase = "throughput" if sc["mode"] == "throughput" else "measure"
             if (sid, phase, rep) in self.done:
                 continue
-            prefix = f"{self.run_id}_{sid}_{phase}{rep}"
+            prefix = f"{self.run_id}_{sid}_{phase}{rep}_{self.attempt}"
             settings = dict(sc["settings"], log_queries=1)
             if sc["mode"] == "throughput":
                 thr = self.exp["throughput"]
@@ -450,7 +454,7 @@ class Runner:
         """A fixed exact query (query 0, k=10) x N iterations; p50 drift vs the first canary of
         the dataset flags thermal throttling (thermal_suspect on following rows + pause)."""
         n = sum(1 for _ in open(self.canary_path)) - 1 if self.canary_path.exists() else 0
-        prefix = f"{self.run_id}_canary{n}"
+        prefix = f"{self.run_id}_canary{n}_{self.attempt}"
         sql = search_sql(ds, {"filter": "none", "k": 10}, ds.queries[0], with_format_null=True)
         settings = dict(self.exp.get("settings") or {}, use_skip_indexes=0, log_queries=1)
         self.benchmark(None, prefix, iterations=self.p["canary_iterations"], settings=settings, query=sql)
