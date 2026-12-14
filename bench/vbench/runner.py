@@ -91,6 +91,16 @@ class Runner:
         self.config_name = str(config_name)
         self.run_id = exp["run_id"]
         self.profile = machine.profile(exp["profile"])
+        # Experiment-level server overrides (e.g. vector_similarity_index_cache_size): only keys the machine
+        # config already has, so a typo fails instead of being silently ignored. Recorded in run_meta via
+        # machine_config and dumps/config.xml.
+        overrides = exp.get("server_overrides") or {}
+        unknown = sorted(set(overrides) - set(machine.server))
+        if unknown:
+            raise ConfigError(f"server_overrides: unknown keys {unknown} (machine server has {sorted(machine.server)})")
+        if overrides:
+            machine.server = {**machine.server, **overrides}
+            machine.raw = {**machine.raw, "server": machine.server}
         self.resume = resume
         self.keep_server = keep_server
         self.limit = limit

@@ -1,0 +1,39 @@
+# Stage-5 throughput (D2) on SIFT-1M and GloVe-100: clickhouse-benchmark --randomize, concurrency 1/4/8,
+# 30 s per repetition, QPS from query_log. Operating points of comparable recall from stage3_main_s3
+# (SIFT recall@10 ~0.95 / ~0.99: hnsw ef 32 / 64, pdx n_probe 32 / 64; GloVe: hnsw ef 256, pdx n_probe 64)
+# plus exact as the floor; max_threads stays 8 (as in latency runs).
+run_id: stage5_throughput_s3
+profile: s3
+datasets: [sift1m, glove100]
+k: [10]
+throughput:
+  concurrency: [1, 4, 8]
+  timelimit_s: 30
+repeats: 3
+queries: 1000
+warmup: 100
+cold_queries: 20
+cooldown_s: 15
+cooldown_after_build_s: 60
+canary_every: 10
+seed: 42
+settings:
+  max_threads: 8
+  use_skip_indexes_for_top_k: 1
+  use_top_k_dynamic_filtering: 1
+  vector_search_index_fetch_multiplier: 1
+  use_query_condition_cache: 0
+methods:
+  exact: {}
+  hnsw:
+    granularity: 64
+    quantization: f32
+    m: 32
+    ef_construction: 128
+    sweep:
+      hnsw_candidate_list_size_for_search: [32, 64, 256]
+  pdx:
+    granularity: 64
+    sweep:
+      vector_search_pdx_n_probe: [32, 64]
+filters: [none]
