@@ -12,7 +12,7 @@ server:
   tcp_port: 9100
   http_port: 8223
   max_server_memory_usage_to_ram_ratio: 0.7
-  vector_similarity_index_cache_size: 8589934592   # 8 GiB
+  vector_similarity_index_cache_size: 68719476736  # 64 GiB, host has ~1 TB
   mark_cache_size: 1073741824
   max_build_vector_similarity_index_thread_pool_size: 8
   query_log_flush_ms: 1000
@@ -21,8 +21,8 @@ server:
 
 profiles:
   s3:
-    description: "WS-C build (branch pdx-s3): exact, hnsw, pdx_bond, pdx (cwida IVF)"
+    description: "Image build of branch pdx-s3: exact, hnsw, pdx (cwida IVF), pdx_scalar, pdx_bond"
     binary: /usr/bin/clickhouse
     sha256: null          # filled by `vbench server start` on first use if null
-    methods: [exact, hnsw, pdx_bond, pdx]
+    methods: [exact, hnsw, pdx, pdx_scalar, pdx_bond]
     build_via_insert: false

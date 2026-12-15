@@ -2,8 +2,9 @@ pipeline {
     agent any
 
     parameters {
-        string(name: 'CONFIG', defaultValue: 'configs/stage3_pilot.yaml', description: 'какой эксперимент гонять (пока не используется, см. README)')
+        string(name: 'CONFIG', defaultValue: 'lab_openai500k_s3', description: 'эксперимент из bench/configs, без .yaml')
         string(name: 'CPUSET', defaultValue: '0-23', description: 'ядра одного сокета, см. lscpu')
+        string(name: 'MEMS', defaultValue: '0', description: 'NUMA-узел того же сокета')
     }
 
     options {
@@ -24,6 +25,19 @@ pipeline {
             }
         }
 
+        stage('smoke') {
+            agent {
+                docker {
+                    image 'docker-builder'
+                    reuseNode true
+                    args '-u root --net="main_bridge" -v /var/run/docker.sock:/var/run/docker.sock'
+                }
+            }
+            steps {
+                sh 'docker run --rm pdx-ch clickhouse local --queries-file /bench/smoke.sql'
+            }
+        }
+
         stage('run') {
             agent {
                 docker {
@@ -40,11 +54,12 @@ pipeline {
                     docker rm -f "\$name" >/dev/null 2>&1 || true
                     rc=0
                     docker run --name "\$name" \\
-                        --cpuset-cpus ${params.CPUSET} --cpuset-mems 0 \\
+                        --cpuset-cpus ${params.CPUSET} --cpuset-mems ${params.MEMS} \\
                         -v pdx-datasets:/data \\
-                        pdx-ch clickhouse local --queries-file /bench/smoke.sql || rc=\$?
+                        -v pdx-results:/results \\
+                        pdx-ch bash /bench/ci_run.sh ${params.CONFIG} || rc=\$?
                     rm -rf results
-                    docker cp "\$name":/results ./results || mkdir -p results
+                    docker cp "\$name":/out ./results || mkdir -p results
                     docker rm -f "\$name" >/dev/null
                     exit \$rc
                 """
