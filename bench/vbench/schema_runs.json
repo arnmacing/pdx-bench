@@ -42,7 +42,7 @@
     "index_params": {"type": "object"},
     "search_params": {"type": "object"},
     "ablation": {"type": "object"},
-    "filter": {"enum": ["none", "sel50", "sel10", "sel1"]},
+    "filter": {"enum": ["none", "sel50", "sel10", "sel1", "pk10", "pk1"]},
     "filter_predicate": {"type": "string"},
     "selectivity_nominal": {"type": "number"},
     "selectivity_measured": {"$ref": "#/$defs/nnum"},

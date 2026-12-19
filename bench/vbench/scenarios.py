@@ -24,7 +24,8 @@ SHORT_NAMES = {
     "vector_search_pdx_kernels": "simd",
     "vector_search_index_fetch_multiplier": "mult",
 }
-SELECTIVITY_NOMINAL = {"none": 1.0, "sel50": 0.5, "sel10": 0.1, "sel1": 0.01}
+# pk*: ranges of the primary key (ORDER BY id), 100k / 10k rows = 10 % / 1 % of SIFT-1M, 8.4 % / 0.84 % of GloVe-100
+SELECTIVITY_NOMINAL = {"none": 1.0, "sel50": 0.5, "sel10": 0.1, "sel1": 0.01, "pk10": 0.1, "pk1": 0.01}
 EXACT_KINDS = {"exact"}
 # `pdx_scalar` is the cwida IVF index of `pdx` (identical DDL, the index is reused) queried with
 # vector_search_pdx_kernels = 'scalar' (C9: scalar distance kernels, auto-vectorisation off). The runner

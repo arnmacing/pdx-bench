@@ -13,6 +13,8 @@ FILTERS = {
     "sel50": "category < 50",
     "sel10": "category < 10",
     "sel1": "category = 7",
+    "pk10": "id < 100000",
+    "pk1": "id < 10000",
 }
 
 INDEX_NAME = "idx_vec"
