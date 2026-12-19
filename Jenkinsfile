@@ -5,6 +5,7 @@ pipeline {
         string(name: 'CONFIG', defaultValue: 'lab_openai500k_s3', description: 'эксперимент из bench/configs, без .yaml')
         string(name: 'CPUSET', defaultValue: '0-23', description: 'ядра одного сокета, см. lscpu')
         string(name: 'MEMS', defaultValue: '0', description: 'NUMA-узел того же сокета')
+        choice(name: 'X86_ARCH_LEVEL', choices: ['3', '4', '2'], description: 'x86-64-v2 / v3 (AVX2) / v4 (AVX-512); должен поддерживаться CPU хоста')
     }
 
     options {
@@ -21,7 +22,8 @@ pipeline {
                 }
             }
             steps {
-                sh 'docker build -t pdx-ch .'
+                sh "docker run --rm ubuntu:24.04 sh -c 'nproc; grep -m1 \"model name\" /proc/cpuinfo; grep -o -w -m1 -E \"avx2|avx512f|avx512vl\" /proc/cpuinfo | sort -u' || true"
+                sh "docker build --build-arg X86_ARCH_LEVEL=${params.X86_ARCH_LEVEL} -t pdx-ch ."
             }
         }
 

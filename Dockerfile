@@ -5,6 +5,10 @@
 FROM ubuntu:24.04 AS build
 
 ARG BRANCH=pdx-s3
+# commit of the local measurements; changing it also invalidates the cached clone layer
+ARG CH_COMMIT=df832bc140c8f6014180a357d90546c2eb446969
+# 3 = AVX2 (default ClickHouse); lower it when the build host's /proc/cpuinfo has no avx2
+ARG X86_ARCH_LEVEL=3
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y \
@@ -15,7 +19,8 @@ RUN apt-get update && apt-get install -y \
 
 # как в docs: shallow clone + сабмодули через скрипт из репы
 RUN git clone --depth 1 --branch $BRANCH https://github.com/arnmacing/ClickHouse.git /ClickHouse \
-    && cd /ClickHouse && ./contrib/update-submodules.sh
+    && cd /ClickHouse && git fetch --depth 1 origin $CH_COMMIT && git checkout -q $CH_COMMIT \
+    && ./contrib/update-submodules.sh
 
 WORKDIR /ClickHouse
 ENV CC=clang-21 CXX=clang++-21 CCACHE_DIR=/ccache
@@ -24,6 +29,7 @@ RUN --mount=type=cache,target=/ccache \
         -DCMAKE_BUILD_TYPE=Release \
         -DENABLE_PDX=ON -DENABLE_RUST=OFF -DENABLE_TESTS=OFF \
         -DCOMPILER_CACHE=ccache \
+        -DX86_ARCH_LEVEL=${X86_ARCH_LEVEL} \
     && ninja -C build clickhouse
 
 
