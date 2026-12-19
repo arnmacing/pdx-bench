@@ -20,7 +20,7 @@ RUN apt-get update && apt-get install -y \
 # как в docs: shallow clone + сабмодули через скрипт из репы
 RUN git clone --depth 1 --branch $BRANCH https://github.com/arnmacing/ClickHouse.git /ClickHouse \
     && cd /ClickHouse && git fetch --depth 1 origin $CH_COMMIT && git checkout -q $CH_COMMIT \
-    && ./contrib/update-submodules.sh
+    && for i in 1 2 3; do ./contrib/update-submodules.sh --max-procs 16 && break; [ $i = 3 ] && exit 1; sleep 30; done
 
 WORKDIR /ClickHouse
 ENV CC=clang-21 CXX=clang++-21 CCACHE_DIR=/ccache
