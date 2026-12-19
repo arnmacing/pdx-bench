@@ -166,6 +166,36 @@ def fig_throughput(thr, out):
     save(fig, out, "fig_throughput")
 
 
+def fig_bound_granules(abl, bnd, out):
+    """Relative p50 change from the shared bound (on / off - 1) by configuration: GRANULARITY 64 with 8 and 1 threads,
+    GRANULARITY 16 and 4 with 8 threads; granules per part in the labels."""
+    gran = {"sift1m": {64: 2, 16: 8, 4: 31}, "glove100": {64: 3, 16: 10, 4: 37}}
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.8), sharey=True)
+    for ax, ds in zip(axes, DATASETS):
+        cases = [("G64, 8 потоков", abl, "pdx", "pdx_nobound", 64), ("G64, 1 поток", bnd, "pdx_t1", "pdx_t1_nobound", 64),
+                 ("G16, 8 потоков", bnd, "pdx_gran", "pdx_gran_nobound", 16), ("G4, 8 потоков", bnd, "pdx_gran", "pdx_gran_nobound", 4)]
+        for j, npv in enumerate((16, 64)):
+            vals, labels = [], []
+            for name, df, on, off, g in cases:
+                d = df[(df["dataset"] == ds) & (df["granularity"] == g) & (df["sweep_value"] == npv)]
+                a, b = d[d["method"] == on]["lat_p50_us"], d[d["method"] == off]["lat_p50_us"]
+                vals.append((a.iloc[0] / b.iloc[0] - 1) * 100 if len(a) and len(b) else float("nan"))
+                labels.append(f"{name}\n({gran[ds][g]} гран.)")
+            x = [i + (j - 0.5) * 0.38 for i in range(len(cases))]
+            ax.bar(x, vals, width=0.36, color=color("pdx") if j else "#b3a9f0", label=f"n_probe = {npv}")
+            for xi, v in zip(x, vals):
+                ax.annotate(f"{v:+.0f}%", (xi, v), textcoords="offset points", xytext=(0, 3 if v >= 0 else -10),
+                            ha="center", fontsize=7, color="#52514e")
+        ax.axhline(0, color="#52514e", linewidth=0.8)
+        ax.set_xticks(range(len(cases)))
+        ax.set_xticklabels(labels, fontsize=7)
+        ax.set_title(ds)
+        ax.set_ylabel("изменение q50 от границы, %")
+        ax.legend(loc="lower left", fontsize=8)
+    fig.suptitle("Общая граница отсечения: q50 с границей относительно без неё (ниже нуля — ускорение)", fontsize=10)
+    save(fig, out, "fig_bound_granules")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(cfg.BENCH_DIR / "report" / "figures_stage5"))
@@ -179,6 +209,7 @@ def main():
     fig_granularity(pd.concat([abl]), out)
     fig_hnsw_k100(load(m, "stage5_hnsw_k100_s3"), load(m, "stage3_main_s3"), out)
     fig_throughput(load(m, "stage5_throughput_s3"), out)
+    fig_bound_granules(abl, load(m, "stage5_bound_s3"), out)
 
 
 if __name__ == "__main__":
