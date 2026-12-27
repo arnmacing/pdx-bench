@@ -6,7 +6,7 @@ FROM ubuntu:24.04 AS build
 
 ARG BRANCH=pdx-s3
 # changing it also invalidates the cached clone layer; df832bc140c is the commit of the measurements in the report
-ARG CH_COMMIT=5b94368662594d1d0a5d35a9dd0329df40af275a
+ARG CH_COMMIT=88610950b2cb7fdbacddc2f5611549496671fa82
 # 3 = AVX2 (default ClickHouse); lower it when the build host's /proc/cpuinfo has no avx2
 ARG X86_ARCH_LEVEL=3
 # address,undefined or thread; empty for measurements
@@ -58,4 +58,5 @@ RUN pip3 install --break-system-packages -r /bench/requirements.txt
 
 WORKDIR /bench
 ARG SANITIZE=
-ENV VBENCH_MACHINE=machine_docker SANITIZE=${SANITIZE}
+# clickhouse-test reads the time zone from TZ, the image has no /etc/localtime
+ENV VBENCH_MACHINE=machine_docker SANITIZE=${SANITIZE} TZ=UTC
