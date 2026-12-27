@@ -6,7 +6,7 @@ FROM ubuntu:24.04 AS build
 
 ARG BRANCH=pdx-s3
 # changing it also invalidates the cached clone layer; df832bc140c is the commit of the measurements in the report
-ARG CH_COMMIT=88610950b2cb7fdbacddc2f5611549496671fa82
+ARG CH_COMMIT=5367ddd6ac4f1a88718a5b0e95d199742ad7233a
 # 3 = AVX2 (default ClickHouse); lower it when the build host's /proc/cpuinfo has no avx2
 ARG X86_ARCH_LEVEL=3
 # address,undefined or thread; empty for measurements
