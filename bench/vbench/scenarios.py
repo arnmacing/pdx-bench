@@ -33,7 +33,7 @@ EXACT_KINDS = {"exact"}
 # changes (the variant is bound to the cached granule) and records PDXSearchKernelVariantMismatch.
 ANN_KINDS = {"hnsw", "pdx_s2", "pdx", "pdx_scalar", "pdx_bond"}
 PDX_KINDS = {"pdx", "pdx_scalar"}
-KERNELS_SETTING = "vector_search_pdx_kernels"
+KERNELS_SETTING = "vector_search_pdx_kernels"  # `kernel_switch: false` in the YAML: the binary has no such setting
 
 
 def _as_list(x):
@@ -128,7 +128,7 @@ def expand(exp, required_settings=None):
                                             settings["use_skip_indexes"] = 0
                                         if kind == "pdx_scalar":
                                             settings[KERNELS_SETTING] = "scalar"
-                                        elif kind == "pdx":
+                                        elif kind == "pdx" and exp.get("kernel_switch", True):
                                             settings.setdefault(KERNELS_SETTING, "auto")
                                         if strategy:
                                             settings["vector_search_filter_strategy"] = strategy
@@ -183,7 +183,7 @@ def all_setting_names(exp, profile):
     names.update(profile.get("required_settings") or {})
     for method, block in (exp.get("methods") or {}).items():
         block = block or {}
-        if block.get("kind", method) in PDX_KINDS:
+        if block.get("kind", method) in PDX_KINDS and exp.get("kernel_switch", True):
             names.add(KERNELS_SETTING)
         names.update(block.get("settings") or {})
         names.update(block.get("sweep") or {})

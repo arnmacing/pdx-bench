@@ -5,10 +5,12 @@
 FROM ubuntu:24.04 AS build
 
 ARG BRANCH=pdx-s3
-# commit of the local measurements; changing it also invalidates the cached clone layer
-ARG CH_COMMIT=df832bc140c8f6014180a357d90546c2eb446969
+# changing it also invalidates the cached clone layer; df832bc140c is the commit of the measurements in the report
+ARG CH_COMMIT=5b94368662594d1d0a5d35a9dd0329df40af275a
 # 3 = AVX2 (default ClickHouse); lower it when the build host's /proc/cpuinfo has no avx2
 ARG X86_ARCH_LEVEL=3
+# address,undefined or thread; empty for measurements
+ARG SANITIZE=
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y \
@@ -27,21 +29,33 @@ ENV CC=clang-21 CXX=clang++-21 CCACHE_DIR=/ccache
 RUN --mount=type=cache,target=/ccache \
     cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
-        -DENABLE_PDX=ON -DENABLE_RUST=OFF -DENABLE_TESTS=OFF \
+        -DENABLE_PDX=ON -DENABLE_RUST=OFF -DENABLE_TESTS=ON \
         -DCOMPILER_CACHE=ccache \
         -DX86_ARCH_LEVEL=${X86_ARCH_LEVEL} \
-    && ninja -C build clickhouse
+        -DSANITIZE=${SANITIZE} \
+    && ninja -C build clickhouse unit_tests_dbms \
+    && mkdir /dist && cp build/programs/clickhouse build/src/unit_tests_dbms /dist \
+    && strip --strip-debug /dist/*
+
+RUN mkdir -p /ch-tests/queries/0_stateless /ch-tests/server \
+    && cp tests/clickhouse-test /ch-tests \
+    && cp -r tests/config /ch-tests \
+    && cp tests/queries/shell_config.sh /ch-tests/queries \
+    && cp tests/queries/0_stateless/*vector_s* /ch-tests/queries/0_stateless \
+    && cp programs/server/config.xml programs/server/users.xml /ch-tests/server
 
 
 FROM ubuntu:24.04
 
-RUN apt-get update && apt-get install -y python3 python3-pip \
+RUN apt-get update && apt-get install -y python3 python3-pip python3-jinja2 procps lsof \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /ClickHouse/build/programs/clickhouse /usr/bin/clickhouse
+COPY --from=build /dist/ /usr/bin/
+COPY --from=build /ch-tests /ch-tests
 
 COPY bench /bench
 RUN pip3 install --break-system-packages -r /bench/requirements.txt
 
 WORKDIR /bench
-ENV VBENCH_MACHINE=machine_docker
+ARG SANITIZE=
+ENV VBENCH_MACHINE=machine_docker SANITIZE=${SANITIZE}

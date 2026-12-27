@@ -133,7 +133,9 @@ def add_index(client, ds, method, params, granularity, out_json=None, build_via_
     client.command("SYSTEM FLUSH LOGS")
     started_us = client.scalar("SELECT toUnixTimestamp64Micro(now64(6))")
     t0 = time.time()
-    client.command(ddl)
+    gate = "allow_experimental_pdx_vector_similarity_index"
+    has_gate = client.scalar(f"SELECT count() FROM system.settings WHERE name = '{gate}'")
+    client.command(ddl + (f" SETTINGS {gate} = 1" if has_gate else ""))
     client.command(f"ALTER TABLE {table} MATERIALIZE INDEX {INDEX_NAME} SETTINGS mutations_sync = 2")
     wall = time.time() - t0
     client.command("SYSTEM FLUSH LOGS")
