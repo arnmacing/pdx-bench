@@ -54,7 +54,8 @@ XML
 
 (cd "$WORK" && exec "$CH" server --config-file "$WORK/etc/config.xml") > "$OUT/server.stdout.log" 2>&1 &
 server=$!
-trap 'kill $server 2>/dev/null; wait $server 2>/dev/null' EXIT
+# Jenkins archives the logs as another user
+trap 'kill $server 2>/dev/null; wait $server 2>/dev/null; chmod -R a+rX "$OUT"' EXIT
 for _ in $(seq 1 120); do client -q "SELECT 1" > /dev/null 2>&1 && break; sleep 1; done
 client -q "SELECT 1" > /dev/null
 result "server start" $?
@@ -65,12 +66,16 @@ run_tests() { # name, arguments of clickhouse-test
     (cd "$TESTS" && ./clickhouse-test -b "$CH" --tmp "$WORK/test_tmp" --jobs "$JOBS" --no-left-queries-check "$@" --skip "${SKIP[@]}") > "$log" 2>&1
     ok=$(grep -c '\[ OK ' "$log")
     bad=$(grep -c '\[ FAIL ' "$log")
-    grep '\[ FAIL ' "$log"
+    # the reason of every failure, without the stack traces
+    grep -A 40 '\[ FAIL ' "$log" | grep -vE '^[0-9]+\. |^ *$|\[ OK ' | cut -c1-400 | head -150
     [ "$ok" -gt 0 ] && [ "$bad" = 0 ]
     result "$name: $ok passed, $bad failed" $?
 }
 run_tests stateless --no-random-settings --no-random-merge-tree-settings vector_search vector_similarity
 run_tests stateless_random --test-runs 3 vector_search_pdx vector_search_hnsw_format
+
+kill -0 "$server" 2> /dev/null && ! grep -q '<Fatal>' "$OUT/server.log"
+result "server did not crash" $?
 
 pdx_table() { # name, dimensions
     client -q "DROP TABLE IF EXISTS $1"
@@ -78,7 +83,9 @@ pdx_table() { # name, dimensions
 }
 
 pdx_table matrix 4096
-client --max_memory_usage 100000000 -q "INSERT INTO matrix SELECT 1, arrayWithConstant(4096, 1.)" 2>&1 | grep -q MEMORY_LIMIT_EXCEEDED
+# not a pipe: with pipefail the expected error of the client would be the status
+error=$(client --max_memory_usage 100000000 -q "INSERT INTO matrix SELECT 1, arrayWithConstant(4096, 1.)" 2>&1)
+[[ $error == *MEMORY_LIMIT_EXCEEDED* ]]
 result "memory limit of the rotation matrix" $?
 
 # A long build in one thread must stop soon after max_execution_time.
