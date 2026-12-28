@@ -28,9 +28,10 @@ $PY -m vbench run "$cfg" || rc=$?
 
 res="$runs_dir/results/$run_id"
 if [ -f "$res/runs.jsonl" ]; then
-    $PY -m vbench aggregate "$run_id"
-    $PY -m vbench plot "$run_id" --out "$res/figures"
-    $PY -m vbench tables "$run_id" --out "$res/tables"
+    # the measurements are archived even when a report step fails
+    $PY -m vbench aggregate "$run_id" || rc=$?
+    $PY -m vbench plot "$run_id" --out "$res/figures" || rc=$?
+    $PY -m vbench tables "$run_id" --out "$res/tables" || rc=$?
     mkdir -p "$out"
     tar -C "$runs_dir/results" --exclude="$run_id/query_log" -cf - "$run_id" | tar -C "$out" -xf -
     tar -C "$runs_dir" --exclude="*-server*" -cf - logs | tar -C "$out" -xf -

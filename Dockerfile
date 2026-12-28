@@ -47,7 +47,7 @@ RUN mkdir -p /ch-tests/queries/0_stateless /ch-tests/server \
 
 FROM ubuntu:24.04
 
-RUN apt-get update && apt-get install -y python3 python3-pip python3-jinja2 procps lsof \
+RUN apt-get update && apt-get install -y python3 python3-pip procps lsof \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /dist/ /usr/bin/
